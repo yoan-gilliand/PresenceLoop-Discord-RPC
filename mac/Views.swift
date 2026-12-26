@@ -109,8 +109,9 @@ struct Sidebar: View {
                     if let f = from.first { core.act("move", f * 1000 + to) }
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+            .padding(.horizontal, -10) // the sidebar style adds its own margin
             .contextMenu(forSelectionType: Int.self) { ids in
                 if let id = ids.first, let i = core.index(id) {
                     Button("Show Now") { core.act("show", i) }
@@ -497,7 +498,7 @@ struct PageView: View {
         }
         VStack(spacing: 5) {
             HStack(spacing: 13) { SwitchRow("Open at login", .startup); SwitchRow("Start in the menu bar", .startHidden) }
-            HStack(spacing: 13) { SwitchRow("Show status on launch", .showOnLaunch); SwitchRow("Keep running when closed", .closeToTray) }
+            HStack(spacing: 13) { SwitchRow("Show status on launch", .showOnLaunch); SwitchRow("Run in the background", .closeToTray) }
             HStack(spacing: 13) { SwitchRow("Keep window on top", .topMost); SwitchRow("Check for updates", .updates) }
         }
     }

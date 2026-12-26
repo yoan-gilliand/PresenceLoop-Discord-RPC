@@ -1,14 +1,16 @@
 <p align="center"><img src="docs/logo.svg" width="120" alt="Logo de PresenceLoop"></p>
-<h1 align="center">PresenceLoop</h1>
-<p align="center"><b>Un statut Discord (Rich Presence) personnalisé pour Windows, dans une toute petite application.</b><br>
-Profils, rotation, texte dynamique et règles automatiques. Sans télémétrie, sans jeton Discord, sans installation.</p>
+<h1 align="center">PresenceLoop - Statut Discord personnalisé (Rich Presence, RPC)</h1>
+<p align="center"><b>Une toute petite application Discord RPC pour Windows et Mac.</b><br>
+Profils, rotation, texte dynamique et règles automatiques. Sans télémétrie, sans jeton Discord, sans Electron.</p>
 <p align="center"><a href="README.md">Read in English</a></p>
 
-![PresenceLoop, gestionnaire de Rich Presence Discord pour Windows](docs/screenshot.png)
+![PresenceLoop, gestionnaire de Rich Presence Discord (RPC) pour Windows et macOS](docs/screenshot.png)
 
 ## Démarrer
 
-1. Téléchargez `PresenceLoop.exe` depuis la [dernière version](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) et lancez-le. Il n'y a rien à installer.
+1. Prenez la [dernière version](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) :
+   - **Windows 10 et 11 (64 bits) :** téléchargez `PresenceLoop.exe` et lancez-le.
+   - **macOS 13 ou plus récent (Apple silicon et Intel) :** téléchargez `PresenceLoop-mac.zip`, ouvrez-le et placez PresenceLoop dans Applications. L'application n'est pas enregistrée chez Apple, donc le premier lancement est bloqué : allez dans **Réglages Système > Confidentialité et sécurité**, puis choisissez **Ouvrir quand même**.
 2. Cliquez sur **Get an Application ID**, créez une application sur le portail Discord et copiez son **Application ID** (jamais un jeton ni un secret).
 3. Collez l'identifiant, remplissez ce que vous voulez, puis cliquez sur **Save and show**. L'application Discord doit être ouverte.
 
@@ -33,20 +35,22 @@ Pour reprendre un préréglage CustomRP : **+** puis **Import**, ou déposez le 
 
 - **Discord :** uniquement le canal local de l'application.
 - **Mises à jour :** si **Check for updates** est activé, le programme consulte la dernière version sur GitHub au lancement, puis une fois par jour. Il ne télécharge et ne remplace rien avant votre clic sur **Update**, et vérifie le fichier (SHA-256).
-- **Réglages :** `%APPDATA%\PresenceLoop\PresenceLoop.ini`. Pour une version portable, placez un fichier `PresenceLoop.ini` à côté du programme.
-- **Registre :** une seule entrée, et seulement si **Start with Windows** est activé.
+- **Réglages :** `%APPDATA%\PresenceLoop\PresenceLoop.ini` sous Windows, `~/Library/Application Support/PresenceLoop/PresenceLoop.ini` sur Mac. Sous Windows, pour une version portable, placez un fichier `PresenceLoop.ini` à côté du programme.
+- **Démarrage :** une entrée de registre sous Windows ou un élément d'ouverture sur Mac, seulement si vous l'activez.
 - **Programmes ouverts :** leur nom seulement, et seulement si un profil a une règle de programme.
 
 ## Compiler
 
-Installez [Rust](https://rustup.rs) et MinGW-w64, puis :
+**Mac :** installez [Rust](https://rustup.rs) et les outils en ligne de commande de Xcode, puis lancez `mac/build.sh`.
+
+**Windows :** installez [Rust](https://rustup.rs) et MinGW-w64, puis :
 
     cargo test --target x86_64-pc-windows-gnu
     cargo build --release --target x86_64-pc-windows-gnu
 
 ## Publier une version
 
-Changez `version` dans `Cargo.toml`, lancez `cargo build` une fois pour mettre `Cargo.lock` à jour, puis envoyez. Ouvrez ensuite **Actions > Release > Run workflow**. Chaque copie installée proposera la mise à jour.
+Changez `version` dans `Cargo.toml`, lancez `cargo build` une fois pour mettre `Cargo.lock` à jour, puis envoyez. Ouvrez ensuite **Actions > Release > Run workflow**. Windows et Mac sont compilés et publiés ensemble, et chaque copie installée proposera la mise à jour.
 
 ## Licence
 
