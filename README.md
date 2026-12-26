@@ -14,7 +14,7 @@ Profiles, rotation, live text and automatic rules. No telemetry, no Discord toke
 
 ## Why PresenceLoop
 
-- **Tiny and native:** about 300 KB on Windows and 2 MB on the Mac. It sleeps until something changes.
+- **Tiny and native:** about 0.5 MB on Windows and 2 MB on the Mac. It sleeps until something changes.
 - **Private:** no telemetry and no account. It talks to the Discord app on your PC, and to GitHub only to look for updates, which you can turn off.
 - **Up to date:** new versions are offered in the app and install in one click.
 - **Rotating statuses:** take turns between profiles, with a visible countdown.
