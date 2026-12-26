@@ -1,0 +1,531 @@
+//! Turns a profile into what Discord should show right now, and decides which profile that is.
+use crate::json::quote;
+use crate::model::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Local { pub y: i64, pub mo: u32, pub d: u32, pub h: u32, pub mi: u32, pub s: u32, pub wd: u32 }
+
+/// Facts about "now" that the Windows side supplies.
+#[derive(Clone)]
+pub struct Ctx {
+    pub now_ms: i64,
+    pub local: Local,
+    pub connected_ms: i64,
+    pub started_ms: i64,
+    pub shown_ms: i64,
+    pub refresh_ms: i64,
+    pub uptime_s: u64,
+    pub cpu: u32,
+    pub ram: u32,
+    pub battery: Option<u32>,
+    pub to_utc: fn(Local) -> Option<i64>,
+}
+
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * ((m as i64 + 9) % 12) + 2) / 5 + d as i64 - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// "2026-12-31", "2026-12-31 18:30" or "2026-12-31 18:30:15".
+pub fn parse_date(s: &str) -> Option<Local> {
+    let s = s.trim().replace('T', " ");
+    let (d, t) = s.split_once(' ').unwrap_or((&s, "0:0"));
+    let mut d = d.split('-');
+    let (y, mo, da): (i64, u32, u32) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
+    let mut t = t.trim().split(':');
+    let (h, mi): (u32, u32) = (t.next()?.parse().ok()?, t.next()?.parse().ok()?);
+    let sec: u32 = match t.next() { Some(x) => x.parse().ok()?, None => 0 };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let max = match mo { 2 => 28 + leap as u32, 4 | 6 | 9 | 11 => 30, 1..=12 => 31, _ => return None };
+    let ok = (1971..=5000).contains(&y) && (1..=max).contains(&da) && h < 24 && mi < 60 && sec < 60
+        && d.next().is_none() && t.next().is_none();
+    ok.then_some(Local { y, mo, d: da, h, mi, s: sec, wd: 0 })
+}
+
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+fn span(secs: i64) -> String {
+    let s = secs.max(0);
+    let (d, h, m) = (s / 86400, s / 3600 % 24, s / 60 % 60);
+    if d > 0 { format!("{d}d {h}h") } else if h > 0 { format!("{h}h {m}m") } else { format!("{m}m") }
+}
+
+/// Name and explanation of every live value, for the Insert menu.
+pub const TOKENS: [(&str, &str); 17] = [
+    ("{time}", "Time, 24-hour"), ("{time12}", "Time, 12-hour"), ("{date}", "Date"), ("{weekday}", "Day of the week"),
+    ("{day}", "Day of the month"), ("{month}", "Month"), ("{year}", "Year"), ("{greeting}", "Good morning / afternoon / evening"),
+    ("{cpu}", "Processor use"), ("{ram}", "Memory use"), ("{battery}", "Battery level"), ("{uptime}", "How long the PC has been on"),
+    ("{shown}", "How long this status has been up"), ("{countdown:2027-12-25}", "Time left until a date"),
+    ("{days:2027-12-25}", "Days left until a date"), ("{since:2020-01-01}", "Days since a date"), ("{random:one|two|three}", "Random pick at each refresh"),
+];
+
+/// Replaces `{tokens}`; anything unknown is left exactly as typed.
+pub fn expand(s: &str, c: &Ctx) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(a) = rest.find('{') {
+        out.push_str(&rest[..a]);
+        rest = &rest[a..];
+        let Some(b) = rest.find('}') else { break };
+        match token(&rest[1..b], c) {
+            Some(v) => {
+                out.push_str(&v);
+                rest = &rest[b + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn token(t: &str, c: &Ctx) -> Option<String> {
+    let l = &c.local;
+    let (name, arg) = t.split_once(':').unwrap_or((t, ""));
+    let until = || Some(((c.to_utc)(parse_date(arg)?)? - c.now_ms) / 1000);
+    let day_diff = || {
+        let d = parse_date(arg)?;
+        Some(days_from_civil(d.y, d.mo, d.d) - days_from_civil(l.y, l.mo, l.d))
+    };
+    Some(match name.to_ascii_lowercase().as_str() {
+        "time" => format!("{:02}:{:02}", l.h, l.mi),
+        "time12" => format!("{}:{:02} {}", (l.h + 11) % 12 + 1, l.mi, if l.h < 12 { "AM" } else { "PM" }),
+        "date" => format!("{:04}-{:02}-{:02}", l.y, l.mo, l.d),
+        "weekday" => WEEKDAYS[l.wd as usize % 7].into(),
+        "day" => l.d.to_string(),
+        "month" => MONTHS[(l.mo as usize + 11) % 12].into(),
+        "year" => l.y.to_string(),
+        "greeting" => match l.h { 5..=11 => "Good morning", 12..=17 => "Good afternoon", _ => "Good evening" }.into(),
+        "cpu" => format!("{}%", c.cpu),
+        "ram" => format!("{}%", c.ram),
+        "battery" => c.battery.map_or("AC power".into(), |b| format!("{b}%")),
+        "uptime" => span(c.uptime_s as i64),
+        "shown" => span((c.now_ms - c.shown_ms) / 1000),
+        "countdown" => span(until()?),
+        "days" => day_diff()?.max(0).to_string(),
+        "since" => (-day_diff()?).max(0).to_string(),
+        "random" if !arg.is_empty() => {
+            let v: Vec<&str> = arg.split('|').collect();
+            // Stable within one refresh period so the preview and Discord agree.
+            let mut x = (c.now_ms / c.refresh_ms.max(1000)) as u64 ^ 0x9E37_79B9_7F4A_7C15;
+            x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            v[((x ^ (x >> 31)) % v.len() as u64) as usize].into()
+        }
+        _ => return None,
+    })
+}
+
+/// Cuts to `max` UTF-16 units (how Discord's limits are counted) without splitting a character.
+fn cut16(s: &str, max: usize) -> String {
+    let mut n = 0;
+    s.chars().take_while(|c| { n += c.len_utf16(); n <= max }).collect()
+}
+fn cut8(s: &str, max: usize) -> String {
+    let mut n = 0;
+    s.chars().take_while(|c| { n += c.len_utf8(); n <= max }).collect()
+}
+
+/// Everything that will be sent, already expanded and checked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct View {
+    pub kind: usize,
+    pub display: usize,
+    pub name: String,
+    pub details: String,
+    pub details_url: String,
+    pub state: String,
+    pub state_url: String,
+    pub party: Option<(u32, u32)>,
+    pub large: [String; 3],
+    pub small: [String; 3],
+    pub buttons: Vec<(String, String)>,
+    pub start: Option<i64>,
+    pub end: Option<i64>,
+    pub warnings: Vec<String>,
+}
+
+pub fn build(p: &Profile, c: &Ctx) -> View {
+    let mut w: Vec<String> = Vec::new();
+    let mut v = View { kind: p.c[0], display: p.c[1], ..Default::default() };
+    let text = |f: F, label: &str, max: usize, w: &mut Vec<String>| {
+        let s = expand(p.t(f), c);
+        let s = s.trim();
+        if s.encode_utf16().count() > max {
+            w.push(format!("{label} is cut to {max} characters."));
+        }
+        let s = cut16(s, max);
+        if s.encode_utf16().count() == 1 {
+            w.push(format!("{label} needs at least 2 characters."));
+            return String::new();
+        }
+        s
+    };
+    v.name = text(F::Name, "Activity name", 128, &mut w);
+    v.details = text(F::Details, "Details", 128, &mut w);
+    v.state = text(F::State, "State", 128, &mut w);
+    v.large[1] = text(F::LargeText, "Large image text", 128, &mut w);
+    v.small[1] = text(F::SmallText, "Small image text", 128, &mut w);
+    let url = |f: F, label: &str, max: usize, w: &mut Vec<String>| {
+        let s = expand(p.t(f), c);
+        if s.trim().is_empty() {
+            return String::new();
+        }
+        check_url(&s, max).unwrap_or_else(|| {
+            w.push(format!("{label} isn't a valid web link."));
+            String::new()
+        })
+    };
+    v.details_url = url(F::DetailsUrl, "Details link", 256, &mut w);
+    v.state_url = url(F::StateUrl, "State link", 256, &mut w);
+    v.large[2] = url(F::LargeUrl, "Large image link", 256, &mut w);
+    v.small[2] = url(F::SmallUrl, "Small image link", 256, &mut w);
+    for (f, label, slot) in [(F::LargeKey, "Large image", 0), (F::SmallKey, "Small image", 1)] {
+        let s = expand(p.t(f), c);
+        let s = s.trim();
+        let key = if s.contains("://") { check_url(s, 256) } else { (s.encode_utf16().count() <= 256).then(|| s.to_string()) };
+        let key = key.unwrap_or_else(|| {
+            w.push(format!("{label}: the link is invalid or too long."));
+            String::new()
+        });
+        if slot == 0 { v.large[0] = key } else { v.small[0] = key }
+    }
+    if v.large[0].is_empty() && !v.small[0].is_empty() {
+        w.push("The small image only shows together with a large one.".into());
+    }
+    for (t, u, n) in [(F::B1Text, F::B1Url, 1), (F::B2Text, F::B2Url, 2)] {
+        let label = expand(p.t(t), c);
+        let label = label.trim();
+        if label.is_empty() && p.t(u).is_empty() {
+            continue;
+        }
+        let link = url(u, &format!("Button {n} link"), 512, &mut w);
+        if label.is_empty() || p.t(u).is_empty() {
+            w.push(format!("Button {n} needs both a text and a link."));
+        } else if !link.is_empty() {
+            if label.len() > 31 {
+                w.push(format!("Button {n} text is too long and gets cut."));
+            }
+            v.buttons.push((cut8(label, 31), link));
+        }
+    }
+    let num = |f: F| expand(p.t(f), c).trim().trim_end_matches('%').parse::<u32>().ok().filter(|n| *n > 0 && *n <= 1_000_000);
+    match (num(F::PartySize), num(F::PartyMax)) {
+        (Some(a), Some(b)) => {
+            v.party = Some((a, b.max(a)));
+            if v.state.is_empty() {
+                w.push("Party size only shows next to a State text.".into());
+            }
+        }
+        (None, None) if p.t(F::PartySize).is_empty() && p.t(F::PartyMax).is_empty() => {}
+        _ => w.push("Party needs two numbers above 0.".into()),
+    }
+    let minutes = num(F::Minutes).map(|m| m.min(60 * 24 * 365) as i64 * 60_000);
+    match p.c[2] {
+        1 => v.start = Some(c.connected_ms),
+        2 => v.start = Some(c.started_ms),
+        3 => v.start = Some(c.shown_ms),
+        4 => v.start = Some(c.now_ms - ((c.local.h * 3600 + c.local.mi * 60 + c.local.s) as i64) * 1000 - c.now_ms.rem_euclid(1000)),
+        5 => {
+            for (f, label, slot) in [(F::Start, "Start", 0), (F::End, "End", 1)] {
+                if p.t(f).is_empty() {
+                    continue;
+                }
+                match parse_date(p.t(f)).and_then(c.to_utc) {
+                    Some(ms) if slot == 0 => v.start = Some(ms),
+                    Some(ms) => v.end = Some(ms),
+                    None => w.push(format!("{label} should look like 2027-12-31 18:30.")),
+                }
+            }
+            if let (Some(a), Some(b)) = (v.start, v.end) {
+                if b <= a {
+                    w.push("End must be after Start.".into());
+                    v.end = None;
+                }
+            }
+        }
+        6 => match minutes {
+            Some(m) => v.end = Some(c.shown_ms + m),
+            None => w.push("Set how many minutes the countdown lasts.".into()),
+        },
+        7 => match minutes {
+            Some(m) => {
+                let s = c.shown_ms + (c.now_ms - c.shown_ms).max(0) / m * m;
+                v.start = Some(s);
+                v.end = Some(s + m);
+            }
+            None => w.push("Set how many minutes the progress bar lasts.".into()),
+        },
+        _ => {}
+    }
+    v.warnings = w;
+    v
+}
+
+/// Only plain http(s) links; adds https:// when the scheme is missing.
+pub fn check_url(s: &str, max: usize) -> Option<String> {
+    let s = s.trim();
+    let s = if s.contains("://") { s.to_string() } else { format!("https://{s}") };
+    let low = s.to_ascii_lowercase();
+    let host = low.strip_prefix("https://").or_else(|| low.strip_prefix("http://"))?;
+    let host = host.split(['/', '?', '#']).next()?;
+    let ok = !host.is_empty() && !host.starts_with('.') && host.contains('.')
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control()) && s.encode_utf16().count() <= max;
+    ok.then_some(s)
+}
+
+impl View {
+    /// The `activity` object Discord expects.
+    pub fn json(&self) -> String {
+        let mut o = format!("{{\"type\":{},\"status_display_type\":{}", TYPE_CODES[self.kind.min(3)], DISPLAY_CODES[self.display.min(2)]);
+        let put = |o: &mut String, k: &str, v: &str| {
+            if !v.is_empty() {
+                if !o.ends_with('{') {
+                    o.push(',');
+                }
+                quote(o, k);
+                o.push(':');
+                quote(o, v);
+            }
+        };
+        put(&mut o, "name", &self.name);
+        put(&mut o, "details", &self.details);
+        put(&mut o, "state", &self.state);
+        if !self.details.is_empty() { put(&mut o, "details_url", &self.details_url); }
+        if !self.state.is_empty() { put(&mut o, "state_url", &self.state_url); }
+        let mut a = String::from("{");
+        for (img, n) in [(&self.large, "large"), (&self.small, "small")] {
+            if !img[0].is_empty() {
+                put(&mut a, &format!("{n}_image"), &img[0]);
+                put(&mut a, &format!("{n}_text"), &img[1]);
+                put(&mut a, &format!("{n}_url"), &img[2]);
+            }
+        }
+        if a.len() > 1 {
+            o.push_str(&format!(",\"assets\":{a}}}"));
+        }
+        if let Some((n, m)) = self.party {
+            o.push_str(&format!(",\"party\":{{\"id\":\"presenceloop\",\"size\":[{n},{m}]}}"));
+        }
+        let t: Vec<String> = [("start", self.start), ("end", self.end)].iter()
+            .filter_map(|(k, v)| v.filter(|v| *v > 0).map(|v| format!("\"{k}\":{v}"))).collect();
+        if !t.is_empty() {
+            o.push_str(&format!(",\"timestamps\":{{{}}}", t.join(",")));
+        }
+        if !self.buttons.is_empty() {
+            let b: Vec<String> = self.buttons.iter().map(|(l, u)| {
+                let mut s = String::from("{");
+                put(&mut s, "label", l);
+                put(&mut s, "url", u);
+                s + "}"
+            }).collect();
+            o.push_str(&format!(",\"buttons\":[{}]", b.join(",")));
+        }
+        o + "}"
+    }
+}
+
+/// Does the text change by itself?
+pub fn is_live(p: &Profile) -> bool {
+    p.f[F::Name as usize..=F::B2Url as usize].iter().any(|s| s.contains('{') && s.contains('}'))
+}
+
+fn hm(s: &str) -> Option<u32> {
+    let (h, m) = s.trim().split_once(':').unwrap_or((s.trim(), "0"));
+    let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
+    (h <= 24 && m < 60 && h * 60 + m <= 1440).then_some(h * 60 + m)
+}
+/// "09:00-17:00, 20:00-02:00"; ranges may cross midnight.
+pub fn hours_match(s: &str, l: &Local) -> bool {
+    let now = l.h * 60 + l.mi;
+    s.split(',').any(|r| {
+        let Some((a, b)) = r.split_once('-') else { return false };
+        match (hm(a), hm(b)) {
+            (Some(a), Some(b)) if a <= b => a <= now && now < b,
+            (Some(a), Some(b)) => now >= a || now < b,
+            _ => false,
+        }
+    })
+}
+fn wd(s: &str) -> Option<u32> {
+    let s: String = s.trim().to_lowercase().chars().take(3).collect();
+    (s.len() == 3).then(|| WEEKDAYS.iter().position(|w| w.to_lowercase().starts_with(&s)).map(|n| n as u32)).flatten()
+}
+/// "Mon-Fri" or "Sat, Sun".
+pub fn days_match(s: &str, l: &Local) -> bool {
+    s.split(',').any(|r| match r.split_once('-') {
+        Some((a, b)) => match (wd(a), wd(b)) {
+            (Some(a), Some(b)) => (l.wd + 7 - a) % 7 <= (b + 7 - a) % 7,
+            _ => false,
+        },
+        None => wd(r) == Some(l.wd),
+    })
+}
+pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
+    s.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty())
+        .map(|x| if x.ends_with(".exe") { x } else { x + ".exe" })
+}
+
+/// The top-most profile whose rules all match; `running` holds lower-case exe names.
+pub fn rule_match(c: &Config, running: &[String], l: &Local) -> Option<u32> {
+    c.profiles.iter().find(|p| {
+        p.has_rules()
+            && (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
+            && (p.t(F::Hours).is_empty() || hours_match(p.t(F::Hours), l))
+            && (p.t(F::Days).is_empty() || days_match(p.t(F::Days), l))
+    }).map(|p| p.uid)
+}
+
+/// Next profile in the rotation after `cur`.
+pub fn next_in_rotation(c: &Config, cur: u32, shuffle: Option<u64>) -> Option<u32> {
+    let v: Vec<u32> = c.profiles.iter().filter(|p| p.rotate).map(|p| p.uid).collect();
+    if v.is_empty() {
+        return None;
+    }
+    let at = v.iter().position(|u| *u == cur);
+    let step = match shuffle {
+        Some(r) if v.len() > 2 && at.is_some() => 1 + (r % (v.len() as u64 - 1)) as usize,
+        _ => 1,
+    };
+    Some(v[at.map_or(0, |i| (i + step) % v.len())])
+}
+
+/// Parses "Ctrl+Alt+H" into (Win32 modifier flags, virtual key).
+pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
+    let (mut m, mut k) = (0, None);
+    for part in s.split('+') {
+        match part.trim().to_ascii_uppercase().as_str() {
+            "ALT" => m |= 1,
+            "CTRL" | "CONTROL" => m |= 2,
+            "SHIFT" => m |= 4,
+            "WIN" => m |= 8,
+            x if k.is_none() => {
+                let b = x.as_bytes();
+                k = Some(if b.len() == 1 && b[0].is_ascii_alphanumeric() {
+                    b[0] as u32
+                } else {
+                    let n: u32 = x.strip_prefix('F')?.parse().ok()?;
+                    (1..=24).contains(&n).then_some(0x6F + n)?
+                });
+            }
+            _ => return None,
+        }
+    }
+    let k = k?;
+    (m & !4 != 0 || k >= 0x70).then_some((m, k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json;
+    fn utc(l: Local) -> Option<i64> {
+        Some((days_from_civil(l.y, l.mo, l.d) * 86400 + (l.h * 3600 + l.mi * 60 + l.s) as i64) * 1000)
+    }
+    fn ctx() -> Ctx {
+        let local = Local { y: 2026, mo: 12, d: 26, h: 14, mi: 5, s: 9, wd: 6 };
+        let now = utc(local).unwrap() + 250;
+        Ctx { now_ms: now, local, connected_ms: now - 5000, started_ms: now - 9000, shown_ms: now - 130_000, refresh_ms: 30_000,
+            uptime_s: 90_061, cpu: 7, ram: 42, battery: None, to_utc: utc }
+    }
+    #[test]
+    fn tokens() {
+        let c = ctx();
+        for (a, b) in [
+            ("{time} {TIME12}", "14:05 2:05 PM"), ("{date} {weekday} {month} {day} {year}", "2026-12-26 Saturday December 26 2026"),
+            ("{cpu}/{ram}/{battery}", "7%/42%/AC power"), ("{uptime} {shown}", "1d 1h 2m"), ("{days:2027-01-01}", "6"),
+            ("{since:2026-12-01}", "25"), ("{countdown:2026-12-26 15:10}", "1h 4m"), ("{countdown:2020-01-01}", "0m"),
+            ("{nope} {", "{nope} {"), ("{{time}}", "{14:05}"), ("{days:bad}", "{days:bad}"), ("é{day}🎮", "é26🎮"), ("{random:x}", "x"),
+        ] {
+            assert_eq!(expand(a, &c), b);
+        }
+        for (t, _) in TOKENS {
+            assert_ne!(expand(t, &c), t);
+        }
+    }
+    #[test]
+    fn dates() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 3, 1), 11017);
+        assert!(parse_date("2028-02-29").is_some());
+        for s in ["2027-02-29", "2027-13-01", "2027-1", "x", "2027-01-01 24:00", "2027-01-01-01", "99999-01-01", ""] {
+            assert!(parse_date(s).is_none(), "{s}");
+        }
+    }
+    #[test]
+    fn payload() {
+        let mut p = Profile::default();
+        for (f, v) in [(F::Name, "My \"app\""), (F::Details, "x"), (F::State, "ok \\ {time}"), (F::PartySize, "5"), (F::PartyMax, "2"),
+            (F::LargeKey, "logo"), (F::B1Text, "Site"), (F::B1Url, "example.com/a"), (F::B2Text, "Bad"), (F::B2Url, "javascript://x"),
+            (F::Start, "2027-01-01"), (F::End, "2026-01-01")] {
+            p.set(f, v);
+        }
+        p.c = [1, 1, 5];
+        let v = build(&p, &ctx());
+        assert_eq!(v.warnings.len(), 3, "{:?}", v.warnings);
+        let j = json::parse(v.json().as_bytes()).expect("valid json");
+        assert_eq!(j.num("type"), Some(2.0));
+        assert_eq!(j.text("state"), Some("ok \\ 14:05"));
+        assert_eq!(j.text("name"), Some("My \"app\""));
+        assert!(j.get("details").is_none());
+        assert!(v.json().contains("\"size\":[5,5]"));
+        assert!(v.json().contains("https://example.com/a"));
+        assert!(json::parse(build(&Profile::default(), &ctx()).json().as_bytes()).is_some());
+    }
+    #[test]
+    fn limits_and_timers() {
+        let mut p = Profile::default();
+        p.set(F::State, &"🎮".repeat(100));
+        p.set(F::B1Text, &"é".repeat(40));
+        p.set(F::B1Url, "a.b");
+        p.set(F::Minutes, "1");
+        p.c[2] = 7;
+        let c = ctx();
+        let v = build(&p, &c);
+        assert_eq!(v.state.encode_utf16().count(), 128);
+        assert_eq!(v.buttons[0].0.len(), 30);
+        assert_eq!((v.start, v.end), (Some(c.now_ms - 10_000), Some(c.now_ms + 50_000)));
+        p.c[2] = 4;
+        assert_eq!(build(&p, &c).start, utc(Local { h: 0, mi: 0, s: 0, ..c.local }));
+    }
+    #[test]
+    fn rules() {
+        let at = |h, wd| Local { h, wd, ..Default::default() };
+        assert!(hours_match("9:00-17:00", &at(9, 0)) && !hours_match("9-17", &at(17, 0)));
+        assert!(hours_match("22:00-02:00", &at(1, 0)) && !hours_match("22:00-02:00", &at(12, 0)) && !hours_match("x", &at(1, 0)));
+        assert!(days_match("Mon-Fri", &at(0, 3)) && !days_match("Mon-Fri", &at(0, 6)));
+        assert!(days_match("Fri-Mon", &at(0, 0)) && days_match("sat, sunday", &at(0, 0)) && !days_match("", &at(0, 0)));
+        let mut c = Config::default();
+        c.profiles = (1..=4).map(|uid| Profile { uid, rotate: uid > 1, ..Default::default() }).collect();
+        c.profiles[1].set(F::Programs, "Game, other.exe");
+        c.profiles[2].set(F::Days, "Sat");
+        let run = vec!["game.exe".to_string()];
+        assert_eq!(rule_match(&c, &run, &at(0, 6)), Some(2));
+        assert_eq!(rule_match(&c, &[], &at(0, 6)), Some(3));
+        assert_eq!(rule_match(&c, &[], &at(0, 1)), None);
+        assert_eq!(next_in_rotation(&c, 1, None), Some(2));
+        assert_eq!(next_in_rotation(&c, 4, None), Some(2));
+        for r in 0..9 {
+            assert_ne!(next_in_rotation(&c, 3, Some(r)), Some(3));
+        }
+    }
+    #[test]
+    fn hotkeys_and_urls() {
+        assert_eq!(parse_hotkey("Ctrl+Alt+H"), Some((3, b'H' as u32)));
+        assert_eq!(parse_hotkey("shift+f5"), Some((4, 0x74)));
+        for s in ["", "H", "Shift+A", "Ctrl+", "Ctrl+A+B", "Ctrl+F25", "Ctrl+Foo"] {
+            assert_eq!(parse_hotkey(s), None, "{s}");
+        }
+        assert_eq!(check_url("a.b", 99).as_deref(), Some("https://a.b"));
+        for s in ["file://a.b/c", "https://", "https://a b.c", "ftp://a.b", "localhost", "https://.x"] {
+            assert!(check_url(s, 99).is_none(), "{s}");
+        }
+    }
+}
