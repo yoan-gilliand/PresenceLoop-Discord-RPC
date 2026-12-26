@@ -6,6 +6,12 @@ Profils, rotation, texte dynamique et règles automatiques. Sans télémétrie, 
 
 ![PresenceLoop, gestionnaire de Rich Presence Discord (RPC) pour Windows et macOS](docs/screenshot.png)
 
+<details><summary>macOS</summary>
+
+![PresenceLoop sur macOS](docs/screenshot-mac.png)
+
+</details>
+
 ## Démarrer
 
 1. Prenez la [dernière version](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) :

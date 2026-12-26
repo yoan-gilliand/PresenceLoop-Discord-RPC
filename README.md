@@ -6,6 +6,12 @@ Profiles, rotation, live text and automatic rules. No telemetry, no Discord toke
 
 ![PresenceLoop, a custom Discord Rich Presence (RPC) manager for Windows and macOS](docs/screenshot.png)
 
+<details><summary>macOS</summary>
+
+![PresenceLoop on macOS](docs/screenshot-mac.png)
+
+</details>
+
 ## Why PresenceLoop
 
 - **Tiny and native:** about 300 KB on Windows and 2 MB on the Mac. It sleeps until something changes.

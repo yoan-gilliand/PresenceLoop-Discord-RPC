@@ -41,8 +41,3 @@ jobs:
           name: PresenceLoop-mac
           path: target/mac/PresenceLoop-mac.zip
           if-no-files-found: error
-      - name: TEMP pictures
-        if: always()
-        run: |
-          sw_vers; swiftc --version
-          for f in target/pictures/*.png; do sips -Z 987 "$f" >/dev/null; echo "PIC $(basename $f) $(base64 < $f | tr -d '\n')"; done
