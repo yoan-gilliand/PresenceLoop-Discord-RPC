@@ -8,7 +8,7 @@ Profils, rotation, texte dynamique et règles automatiques. Sans télémétrie, 
 
 ## Démarrer
 
-1. Lancez `PresenceLoop.exe`. Il n'y a rien à installer.
+1. Téléchargez `PresenceLoop.exe` depuis la [dernière version](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) et lancez-le. Il n'y a rien à installer.
 2. Cliquez sur **Get an Application ID**, créez une application sur le portail Discord et copiez son **Application ID** (jamais un jeton ni un secret).
 3. Collez l'identifiant, remplissez ce que vous voulez, puis cliquez sur **Save and show**. L'application Discord doit être ouverte.
 
@@ -31,7 +31,8 @@ Pour reprendre un préréglage CustomRP : **+** puis **Import**, ou déposez le 
 
 ## Ce que le programme touche
 
-- **Discord :** uniquement le canal local de l'application. Le programme n'ouvre aucune connexion réseau.
+- **Discord :** uniquement le canal local de l'application.
+- **Mises à jour :** si **Check for updates** est activé, le programme consulte la dernière version sur GitHub au lancement, puis une fois par jour. Il ne télécharge et ne remplace rien avant votre clic sur **Update**, et vérifie le fichier (SHA-256).
 - **Réglages :** `%APPDATA%\PresenceLoop\PresenceLoop.ini`. Pour une version portable, placez un fichier `PresenceLoop.ini` à côté du programme.
 - **Registre :** une seule entrée, et seulement si **Start with Windows** est activé.
 - **Programmes ouverts :** leur nom seulement, et seulement si un profil a une règle de programme.
@@ -42,6 +43,10 @@ Installez [Rust](https://rustup.rs) et MinGW-w64, puis :
 
     cargo test --target x86_64-pc-windows-gnu
     cargo build --release --target x86_64-pc-windows-gnu
+
+## Publier une version
+
+Changez `version` dans `Cargo.toml`, lancez `cargo build` une fois pour mettre `Cargo.lock` à jour, puis envoyez. Ouvrez ensuite **Actions > Release > Run workflow**. Chaque copie installée proposera la mise à jour.
 
 ## Licence
 

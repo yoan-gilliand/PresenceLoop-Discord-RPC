@@ -1,0 +1,40 @@
+name: Release
+
+# Publishes the version written in Cargo.toml: run it by hand from the Actions tab,
+# or push a tag such as v1.3.0. The app finds the new release by itself.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: v
+        run: |
+          version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml"; exit 1
+          fi
+      - run: cargo test --locked --target x86_64-pc-windows-gnu
+      - run: cargo build --locked --release --target x86_64-pc-windows-gnu
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          cd target/x86_64-pc-windows-gnu/release
+          echo "$VERSION $(sha256sum PresenceLoop.exe | cut -d' ' -f1 | tr -d '\\')" > latest.txt
+          cat latest.txt
+          gh release create "v$VERSION" PresenceLoop.exe latest.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "PresenceLoop $VERSION" --generate-notes

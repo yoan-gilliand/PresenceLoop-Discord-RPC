@@ -80,16 +80,17 @@ pub const PIPES: [&str; 5] = ["Automatic", "1st running", "2nd running", "3rd ru
 /// On/off settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(usize)]
-pub enum T { Rotation, Shuffle, Startup, StartHidden, ShowOnLaunch, CloseToTray, TopMost }
-pub const T_KEYS: [&str; 7] = [
+pub enum T { Rotation, Shuffle, Startup, StartHidden, ShowOnLaunch, CloseToTray, TopMost, Updates }
+pub const T_KEYS: [&str; 8] = [
     "rotation", "shuffle", "run_at_startup", "start_hidden", "show_on_launch", "close_to_tray", "always_on_top",
+    "check_updates",
 ];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Config {
     pub g: [String; 5],
     pub s: [usize; 4],
-    pub t: [bool; 7],
+    pub t: [bool; 8],
     pub base: usize,
     pub profiles: Vec<Profile>,
 }
@@ -102,7 +103,7 @@ impl Default for Config {
         Config {
             g: ["60".into(), String::new(), "30".into(), String::new(), String::new()],
             s: [0, 0, 1, 0],
-            t: [false, false, false, false, true, true, false],
+            t: [false, false, false, false, true, true, false, true],
             base: 0,
             profiles: vec![p],
         }

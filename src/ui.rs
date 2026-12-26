@@ -7,6 +7,7 @@ use crate::live::{self, Ctx, View};
 use crate::model::*;
 use crate::rpc::{self, Status};
 use crate::sys::{self, wide};
+use crate::update;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -29,7 +30,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 // The window is 987 x 610 and the sidebar 233. Gaps are 8, 13 or 21; controls are 34 high.
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum B { Save, New, Insert, Portal, Folder, Import, Settings, Every, Shuffle }
+enum B { Save, New, Insert, Portal, Folder, Import, Settings, Every, Shuffle, Update }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum K {
@@ -63,7 +64,7 @@ const ALL: u8 = 0xFF;
 const TABS: [(&str, i32); 4] = [("Text", 55), ("Images and buttons", 144), ("Timer", 63), ("When to show", 110)];
 const SETTINGS: u8 = 4;
 const PROFILE_PAGES: u8 = 0b1111;
-const PREVIEW: (i32, i32, i32, i32) = (X0 + FULL + 21, 21, 258, 500);
+const PREVIEW: (i32, i32, i32, i32) = (X0 + FULL + 21, 21, 258, 455);
 const CARD: (i32, i32, i32, i32) = (13, 440, 207, 102);
 const FOOTER: (i32, i32, i32, i32) = (X0, 542, 390, 60);
 const FIRST_ID: usize = 100;
@@ -140,13 +141,14 @@ fn defs() -> &'static [Def] {
         some(Note, 0b1000, 0, X0, TOP + 2 * ROW, FULL, 55, "Shows this profile by itself when everything filled in here is true. If several match, the highest in the list wins.");
         for (i, (t, s)) in [
             (T::Startup, "Start with Windows"), (T::StartHidden, "Start in the tray"), (T::ShowOnLaunch, "Show status on launch"),
-            (T::CloseToTray, "Close hides to tray"), (T::TopMost, "Keep window on top"),
+            (T::CloseToTray, "Close hides to tray"), (T::TopMost, "Keep window on top"), (T::Updates, "Check for updates"),
         ].iter().enumerate() {
             let i = i as i32;
             some(Switch(*t), 1 << SETTINGS, 0, if i % 2 == 0 { X0 } else { X1 }, TOP + 4 * ROW + i / 2 * 42, HALF + 3, 34, s);
         }
         some(Button(B::Folder), 1 << SETTINGS, 0, X0, last, HALF, 34, "Open settings folder");
         some(Button(B::Import), 1 << SETTINGS, 0, X1, last, HALF, 34, "Import a profile");
+        some(Button(B::Update), ALL, 0, X0 + FULL + 21, last, 258, 34, "Update");
         some(Power, ALL, 0, 665, 555, 144, 34, "Show status");
         some(Button(B::Save), ALL, 0, 822, 555, 144, 34, "Save and show");
         v
@@ -186,6 +188,8 @@ struct St {
     cpu_at: i64,
     cpu: u32,
     next_uid: u32,
+    /// Newest version the user has been notified about.
+    told: String,
     /// Control index of the last text box used, for "Insert live text".
     last_edit: usize,
 }
@@ -558,7 +562,13 @@ fn paint(h: HWND) {
                 c.round(RECT { right: r.left + ((r.right - r.left) as f32 * t) as i32, ..r }, 2.0 * u, p.accent);
             }
             if page == SETTINGS {
-                text(c.dc, "Settings", rc(X0, 21, 233, 34), TITLE, p.text, LINE);
+                text(c.dc, "Settings", rc(X0, 21, 144, 34), TITLE, p.text, LINE);
+                let state = match update::state() {
+                    update::State::Current => ", up to date",
+                    update::State::Failed(_) => ", couldn't check for updates",
+                    _ => "",
+                };
+                text(c.dc, &format!("Version {}{state}", update::VERSION), rc(X0 + 144, 21, FULL - 144, 34), SMALL, p.dim, LINE | DT_RIGHT);
             }
             for (i, d) in defs().iter().enumerate() {
                 if visible(d, page, mode) && matches!(d.k, K::Field(_) | K::Global(_)) {
@@ -741,7 +751,8 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
             text(c.dc, def.text, RECT { left: r.left + px(42), ..r }, if on { BOLD } else { BODY }, p.text, LINE);
         }
         K::Button(b) => {
-            let main = b == B::Save;
+            let main = matches!(b, B::Save | B::Update);
+            let label = if b == B::Update { update_label().unwrap_or_default() } else { def.text.to_string() };
             let (inside, edge, ink) = if main {
                 let a = if hot || down { shade(p.accent) } else { p.accent };
                 (a, a, 0xFFFFFF)
@@ -749,7 +760,7 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
                 (idle, p.line, p.text)
             };
             c.boxed(r, 5.0 * u, inside, if focused { p.text } else { edge }, u.max(1.0));
-            text(c.dc, def.text, r, if main { BOLD } else { BODY }, ink, LINE | DT_CENTER);
+            text(c.dc, &label, r, if main { BOLD } else { BODY }, ink, LINE | DT_CENTER);
         }
         _ => {}
     }
@@ -1202,6 +1213,9 @@ fn apply_look(h: HWND) {
 }
 
 fn visible(d: &Def, page: u8, mode: usize) -> bool {
+    if d.k == K::Button(B::Update) {
+        return update_label().is_some();
+    }
     d.pages & (1 << page) != 0 && (d.modes == 0 || d.modes & (1 << mode) != 0)
 }
 fn show_page(page: u8) {
@@ -1215,6 +1229,75 @@ fn show_page(page: u8) {
     }
     redraw_controls();
     invalidate(None);
+}
+
+/// Text of the update button, or None when there is nothing to offer.
+fn update_label() -> Option<String> {
+    match update::state() {
+        update::State::Available { version, .. } => Some(format!("Update to {version}")),
+        update::State::Downloading => Some("Updating...".into()),
+        update::State::Installed => Some("Restarting...".into()),
+        _ => None,
+    }
+}
+fn check_updates() {
+    let h = main_wnd() as usize;
+    // SAFETY: posting to a window that may be gone by then is harmless.
+    update::check(move || unsafe { PostMessageW(h as HWND, MSG_UPDATE, 0, 0); });
+}
+fn install_update() {
+    let h = main_wnd() as usize;
+    // SAFETY: as above.
+    update::install(move || unsafe { PostMessageW(h as HWND, MSG_UPDATE, 1, 0); });
+    redraw_controls();
+}
+/// A check or an installation finished.
+fn update_done(installing: bool) {
+    match update::state() {
+        update::State::Available { version, .. } => {
+            let told = st(|s| std::mem::replace(&mut s.told, version.clone()) == version).unwrap_or(true);
+            if !told {
+                balloon(&format!("PresenceLoop {version} is available"), "Click here to open PresenceLoop, then press Update.");
+            }
+        }
+        update::State::Installed => {
+            // Start the new version; it waits for this one to close.
+            let instance = st(|s| s.instance.clone()).unwrap_or_default();
+            // SAFETY: plain query on our own window.
+            let hidden = unsafe { IsWindowVisible(main_wnd()) == 0 };
+            let args = format!("--after-update{}{}", if hidden { " --tray" } else { "" }, if instance.is_empty() { String::new() } else { format!(" --instance {instance}") });
+            if let Ok(exe) = std::env::current_exe() {
+                let (e, a) = (wide(&exe.to_string_lossy()), wide(&args));
+                // SAFETY: NUL-terminated strings; runs our own, just verified, program.
+                unsafe { ShellExecuteW(null_mut(), w!("open"), e.as_ptr(), a.as_ptr(), null(), SW_SHOWNORMAL) };
+            }
+            return quit();
+        }
+        update::State::Failed(e) if installing => {
+            if message(&format!("{e}\n\nOpen the download page instead?"), MB_ICONWARNING | MB_YESNO) == IDYES {
+                open(update::PAGE);
+            }
+        }
+        _ => {}
+    }
+    show_page(st(|s| s.page).unwrap_or(0));
+}
+fn balloon(title: &str, text: &str) {
+    // SAFETY: the struct is fully initialised and its texts NUL-terminated.
+    unsafe {
+        let mut n: NOTIFYICONDATAW = std::mem::zeroed();
+        n.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        n.hWnd = main_wnd();
+        n.uID = 1;
+        n.uFlags = NIF_INFO;
+        for (a, b) in n.szInfoTitle.iter_mut().take(63).zip(title.encode_utf16()) {
+            *a = b;
+        }
+        for (a, b) in n.szInfo.iter_mut().take(255).zip(text.encode_utf16()) {
+            *a = b;
+        }
+        Shell_NotifyIconW(NIM_MODIFY, &n);
+    }
 }
 
 fn set_text(i: usize, s: &str) {
@@ -1272,6 +1355,8 @@ const TIMER_PREVIEW: usize = 2;
 const TIMER_HOT: usize = 3;
 const MSG_RPC: u32 = WM_APP + 1;
 const MSG_TRAY: u32 = WM_APP + 2;
+const MSG_UPDATE: u32 = WM_APP + 3;
+const TIMER_UPDATE: usize = 4;
 
 /// Re-decides what to show and sets the next wake-up. No timer runs when nothing can change.
 fn evaluate() {
@@ -1441,6 +1526,9 @@ fn tray_menu() {
     items.push(item(if on { "Turn status off" } else { "Turn status on" }, 1));
     items.push(item("Next profile", 2));
     items.push(item("Open PresenceLoop", 3));
+    if let Some(l) = update_label() {
+        items.push(item(&l, 5));
+    }
     items.push(item("", 0));
     items.push(item("Quit", 4));
     match menu(&items, None) {
@@ -1448,6 +1536,7 @@ fn tray_menu() {
         Some(2) => next_profile(),
         Some(3) => show_window(),
         Some(4) => quit(),
+        Some(5) => install_update(),
         Some(n) if n > 1000 => {
             st(|s| {
                 s.on = true;
@@ -1531,6 +1620,7 @@ fn clicked(i: usize) {
         K::Power => toggle(None),
         K::Button(B::New) => add_menu(Some(at)),
         K::Button(B::Import) => import_dialog(),
+        K::Button(B::Update) => install_update(),
         K::Button(B::Settings) => {
             let now = st(|s| s.page).unwrap_or(0);
             show_page(if now == SETTINGS { 0 } else { SETTINGS });
@@ -1614,6 +1704,9 @@ fn clicked(i: usize) {
                 }
                 s.save();
             });
+            if t == T::Updates {
+                schedule_updates(true);
+            }
             if t == T::TopMost {
                 apply_look(main_wnd());
             }
@@ -1621,6 +1714,22 @@ fn clicked(i: usize) {
             evaluate();
         }
         _ => {}
+    }
+}
+
+/// Looks once now (or shortly after launch) and then daily, but only while the setting is on.
+fn schedule_updates(now: bool) {
+    let on = st(|s| s.cfg.on(T::Updates)).unwrap_or(false);
+    // SAFETY: a timer on our own window.
+    unsafe {
+        if !on {
+            KillTimer(main_wnd(), TIMER_UPDATE);
+        } else if now {
+            check_updates();
+            SetTimer(main_wnd(), TIMER_UPDATE, 86_400_000, None);
+        } else {
+            SetTimer(main_wnd(), TIMER_UPDATE, 10_000, None);
+        }
     }
 }
 
@@ -1789,6 +1898,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_TIMER => {
             if wp == TIMER_TICK {
                 evaluate();
+            } else if wp == TIMER_UPDATE {
+                schedule_updates(true);
             } else if wp == TIMER_HOT {
                 let mut pt = POINT { x: 0, y: 0 };
                 GetCursorPos(&mut pt);
@@ -1822,9 +1933,13 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if fresh { evaluate() } else { refresh_status() }
             0
         }
+        MSG_UPDATE => {
+            update_done(wp == 1);
+            0
+        }
         MSG_TRAY => {
             match lp as u32 {
-                WM_LBUTTONUP => show_window(),
+                WM_LBUTTONUP | NIN_BALLOONUSERCLICK => show_window(),
                 WM_RBUTTONUP => tray_menu(),
                 _ => {}
             }
@@ -1939,8 +2054,21 @@ pub fn main() {
     // SAFETY: standard start-up of a single-window Win32 program.
     unsafe {
         let lock = wide(&format!("Local\\PresenceLoop-{instance}"));
-        CreateMutexW(null(), 0, lock.as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        let mut mutex = CreateMutexW(null(), 0, lock.as_ptr());
+        let mut taken = GetLastError() == ERROR_ALREADY_EXISTS;
+        if let Some(i) = args.iter().position(|a| a == "--after-update") {
+            args.remove(i);
+            for _ in 0..75 {
+                if !taken {
+                    break;
+                }
+                CloseHandle(mutex);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                mutex = CreateMutexW(null(), 0, lock.as_ptr());
+                taken = GetLastError() == ERROR_ALREADY_EXISTS;
+            }
+        }
+        if taken {
             let other = FindWindowW(class.as_ptr(), null());
             if !other.is_null() {
                 let text = args.join("\n");
@@ -1982,7 +2110,7 @@ pub fn main() {
             rot: cfg.profiles[cfg.base].uid,
             rule: None, overruled: None, rot_next: 0, active: None, away: false, shown_ms: now, started_ms: now, connected_ms: now, sessions: 0,
             status: Status::Off, note: None, cpu_prev: sys::cpu_times(), cpu_at: now, cpu: 0,
-            next_uid: cfg.profiles.len() as u32 + 1, last_edit: 0, instance, cfg,
+            next_uid: cfg.profiles.len() as u32 + 1, last_edit: 0, told: String::new(), instance, cfg,
         };
         s.rot_next = if s.cfg.profiles[s.cfg.base].rotate { now + s.rotate_ms() } else { 0 };
         s.select(s.base);
@@ -2043,6 +2171,8 @@ pub fn main() {
             show_window();
         }
         evaluate();
+        update::clean();
+        schedule_updates(false);
         if !actions.is_empty() {
             command(&actions);
         }

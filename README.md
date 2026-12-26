@@ -8,8 +8,9 @@ Profiles, rotation, live text and automatic rules. No telemetry, no Discord toke
 
 ## Why PresenceLoop
 
-- **Tiny:** under 300 KB, and it sleeps in the tray until something changes.
-- **Private:** it opens no network connection. It only talks to the Discord app on your PC.
+- **Tiny:** one small file, and it sleeps in the tray until something changes.
+- **Private:** no telemetry and no account. It talks to the Discord app on your PC, and to GitHub only to look for updates, which you can turn off.
+- **Up to date:** new versions are offered in the app and install in one click.
 - **Rotating statuses:** take turns between profiles, with a visible countdown.
 - **Automatic:** show a profile with a program, or at set hours and days.
 - **Live text:** time, CPU, RAM, battery, countdowns, random phrases.
@@ -18,7 +19,7 @@ Profiles, rotation, live text and automatic rules. No telemetry, no Discord toke
 
 ## Start
 
-1. Run `PresenceLoop.exe`. There is nothing to install.
+1. Download `PresenceLoop.exe` from the [latest release](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) and run it. There is nothing to install.
 2. Press **Get an Application ID**, create an application in Discord's Developer Portal, and copy its **Application ID** (never a token or secret).
 3. Paste the ID, fill in what you like, and press **Save and show**. The Discord desktop app must be open.
 
@@ -52,10 +53,11 @@ Use **Insert live text**, or type: `{time}` `{time12}` `{date}` `{weekday}` `{da
 
 ## What it touches
 
-- **Discord:** the local pipe `\\.\pipe\discord-ipc-N`. No network connection is ever opened by this program. Discord itself loads any images you link.
+- **Discord:** the local pipe `\\.\pipe\discord-ipc-N`. Discord itself loads any images you link.
 - **Settings:** `%APPDATA%\PresenceLoop\PresenceLoop.ini`. To make it portable, put a file named `PresenceLoop.ini` next to the program.
 - **Registry:** one entry under your user's `Run` key, only while **Start with Windows** is on.
 - **Running programs:** names only, only if a profile has a program rule.
+- **Updates:** while **Check for updates** is on, it reads this project's latest release on GitHub at launch and once a day. It downloads and replaces the program only when you press **Update**, after checking the file against the release's SHA-256.
 - **Browser:** opens Discord's Developer Portal when you press that button.
 
 To remove it, turn off **Start with Windows**, quit, then delete the program and its settings folder.
@@ -74,11 +76,16 @@ The program is then in `target/x86_64-pc-windows-gnu/release/`. The only depende
 | `src/ui.rs` | Window, profile list, tray icon |
 | `src/gfx.rs` | Smooth shapes and icons |
 | `src/rpc.rs` | Local connection to Discord |
+| `src/update.rs` | Updates from GitHub releases |
 | `src/live.rs` | Live text, rules, rotation, checks |
 | `src/model.rs` | Profiles, settings, CustomRP import |
 | `src/json.rs`, `src/sys.rs` | JSON and Windows helpers |
 
 Spacing follows the Fibonacci sequence; the constants are at the top of `src/ui.rs`.
+
+## Publish a version
+
+Change `version` in `Cargo.toml`, run `cargo build` once so that `Cargo.lock` follows, and push. Then open **Actions > Release > Run workflow**. Every installed copy will offer the update.
 
 ## Licence
 
