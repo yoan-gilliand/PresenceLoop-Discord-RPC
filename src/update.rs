@@ -1,9 +1,12 @@
-//! Optional updates from this project's GitHub releases. The only code here that uses the internet.
+//! Optional updates from this project's GitHub releases. On Windows this is the only code
+//! that uses the internet; on the Mac it is `mac/Updates.swift`.
 //!
 //! Each release has `latest.txt` ("1.3.0 <sha-256 of the program>") next to `PresenceLoop.exe`.
 //! Nothing is downloaded or replaced until the user asks for it.
+#[cfg(windows)]
 use std::sync::Mutex;
 
+#[cfg(windows)]
 const RELEASES: &str = match option_env!("PRESENCELOOP_RELEASES") {
     Some(test_server) => test_server,
     None => "https://github.com/yoan-gilliand/PresenceLoop/releases",
@@ -11,6 +14,7 @@ const RELEASES: &str = match option_env!("PRESENCELOOP_RELEASES") {
 pub const PAGE: &str = "https://github.com/yoan-gilliand/PresenceLoop/releases/latest";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(windows)]
 #[derive(Clone, PartialEq, Debug)]
 pub enum State {
     Unknown,
@@ -21,10 +25,13 @@ pub enum State {
     Installed,
     Failed(String),
 }
+#[cfg(windows)]
 static STATE: Mutex<State> = Mutex::new(State::Unknown);
+#[cfg(windows)]
 pub fn state() -> State {
     STATE.lock().map(|s| s.clone()).unwrap_or(State::Unknown)
 }
+#[cfg(windows)]
 fn set(s: State) {
     if let Ok(mut g) = STATE.lock() {
         *g = s;
@@ -42,6 +49,11 @@ fn parse(text: &str) -> Option<(String, String)> {
     let (v, h) = (w.next()?, w.next()?.to_ascii_lowercase());
     numbers(v)?;
     (h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) && w.next().is_none()).then(|| (v.to_string(), h))
+}
+
+/// The version and hash in `latest.txt`, if newer than this program.
+pub fn newer(text: &str) -> Option<(String, String)> {
+    parse(text).filter(|(v, _)| numbers(v) > numbers(VERSION))
 }
 
 pub fn sha256(data: &[u8]) -> String {

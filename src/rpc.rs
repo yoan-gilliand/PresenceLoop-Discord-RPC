@@ -1,13 +1,9 @@
-//! The connection to the Discord app on this PC, over its local named pipe.
+//! The connection to the Discord app on this PC, over its local pipe or socket.
 //! One thread, asleep unless Discord says something or the status changes.
 use crate::json::{self, quote};
-use std::ptr::{null, null_mut};
+use crate::pipe::{Got, Pipe, Wake};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Storage::FileSystem::*;
-use windows_sys::Win32::System::Threading::*;
-use windows_sys::Win32::System::IO::*;
 
 #[derive(Clone, Default)]
 struct Want {
@@ -32,7 +28,7 @@ pub enum Status {
 struct Shared {
     want: Mutex<Want>,
     status: Mutex<(Status, Option<String>)>,
-    wake: usize,
+    wake: Wake,
 }
 static SHARED: OnceLock<Shared> = OnceLock::new();
 static SESSIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -46,12 +42,8 @@ const MAX_FRAME: usize = 1 << 20;
 const MIN_GAP: Duration = Duration::from_secs(4);
 
 pub fn start(notify: impl Fn() + Send + 'static) -> Option<std::thread::JoinHandle<()>> {
-    // SAFETY: plain auto-reset event; lives until the process ends.
-    let wake = unsafe { CreateEventW(null(), 0, 0, null()) };
-    if wake.is_null() {
-        return None;
-    }
-    let shared = Shared { want: Mutex::default(), status: Mutex::new((Status::Off, None)), wake: wake as usize };
+    let wake = Wake::new()?;
+    let shared = Shared { want: Mutex::default(), status: Mutex::new((Status::Off, None)), wake };
     SHARED.set(shared).ok()?;
     std::thread::Builder::new().stack_size(256 * 1024).spawn(move || run(&notify)).ok()
 }
@@ -62,8 +54,7 @@ fn update(f: impl FnOnce(&mut Want)) {
             f(&mut w);
             w.version += 1;
         }
-        // SAFETY: the event handle is valid for the life of the process.
-        unsafe { SetEvent(s.wake as HANDLE) };
+        s.wake.signal();
     }
 }
 pub fn set(on: bool, app_id: &str, pipe: usize, activity: Option<String>) {
@@ -86,115 +77,6 @@ fn want() -> Want {
     SHARED.get().and_then(|s| s.want.lock().ok().map(|g| g.clone())).unwrap_or_default()
 }
 
-/// Owns a Win32 handle.
-struct Handle(HANDLE);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: we own the handle and close it exactly once.
-        unsafe { CloseHandle(self.0) };
-    }
-}
-
-/// An open pipe with at most one read in flight. The buffer and OVERLAPPED are boxed so their
-/// addresses stay fixed, and Drop waits for Windows to let go of them before they are freed.
-struct Pipe {
-    file: Handle,
-    event: Handle,
-    write_event: Handle,
-    buf: Box<[u8; 4096]>,
-    ov: Box<OVERLAPPED>,
-    pending: bool,
-}
-
-impl Pipe {
-    fn open(which: usize) -> Option<Pipe> {
-        let mut skip = which.saturating_sub(1);
-        for n in 0..10 {
-            let name: Vec<u16> = format!("\\\\.\\pipe\\discord-ipc-{n}\0").encode_utf16().collect();
-            // SQOS identification: whoever owns the pipe cannot act with our Windows account.
-            // SAFETY: `name` is NUL-terminated and outlives the call.
-            let h = unsafe {
-                CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, null(), OPEN_EXISTING,
-                    FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, null_mut())
-            };
-            if h == INVALID_HANDLE_VALUE {
-                continue;
-            }
-            let file = Handle(h);
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
-            // SAFETY: plain manual-reset events.
-            let (e, w) = unsafe { (CreateEventW(null(), 1, 0, null()), CreateEventW(null(), 1, 0, null())) };
-            if e.is_null() || w.is_null() {
-                return None;
-            }
-            // SAFETY: OVERLAPPED is plain data for which zero is the documented initial state.
-            let ov = Box::new(unsafe { std::mem::zeroed() });
-            return Some(Pipe { file, event: Handle(e), write_event: Handle(w), buf: Box::new([0; 4096]), ov, pending: false });
-        }
-        None
-    }
-
-    /// Starts a read if none is running; its completion signals `event`.
-    fn begin_read(&mut self) -> bool {
-        if self.pending {
-            return true;
-        }
-        // SAFETY: buffer and OVERLAPPED are heap-pinned and kept alive until completion (see Drop).
-        unsafe {
-            *self.ov = std::mem::zeroed();
-            self.ov.hEvent = self.event.0;
-            let ok = ReadFile(self.file.0, self.buf.as_mut_ptr(), self.buf.len() as u32, null_mut(), &mut *self.ov);
-            self.pending = ok != 0 || GetLastError() == ERROR_IO_PENDING;
-        }
-        self.pending
-    }
-
-    fn end_read(&mut self) -> Option<&[u8]> {
-        let mut n = 0;
-        // SAFETY: only called when `pending`, with the same OVERLAPPED as begin_read.
-        let ok = unsafe { GetOverlappedResult(self.file.0, &*self.ov, &mut n, 1) };
-        self.pending = false;
-        (ok != 0 && n > 0).then(|| &self.buf[..(n as usize).min(4096)])
-    }
-
-    fn write(&self, op: u32, body: &str) -> bool {
-        let mut b = Vec::with_capacity(8 + body.len());
-        b.extend_from_slice(&op.to_le_bytes());
-        b.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        b.extend_from_slice(body.as_bytes());
-        // SAFETY: `b` and `ov` outlive the operation: we always wait for it to finish or be cancelled.
-        unsafe {
-            let mut ov: OVERLAPPED = std::mem::zeroed();
-            ov.hEvent = self.write_event.0;
-            let mut n = 0;
-            if WriteFile(self.file.0, b.as_ptr(), b.len() as u32, null_mut(), &mut ov) == 0 {
-                if GetLastError() != ERROR_IO_PENDING {
-                    return false;
-                }
-                if WaitForSingleObject(self.write_event.0, 5000) != WAIT_OBJECT_0 {
-                    CancelIoEx(self.file.0, &ov);
-                }
-            }
-            GetOverlappedResult(self.file.0, &ov, &mut n, 1) != 0 && n as usize == b.len()
-        }
-    }
-}
-impl Drop for Pipe {
-    fn drop(&mut self) {
-        if self.pending {
-            let mut n = 0;
-            // SAFETY: cancels our own read and waits, so the kernel no longer touches the buffers.
-            unsafe {
-                CancelIoEx(self.file.0, &*self.ov);
-                GetOverlappedResult(self.file.0, &*self.ov, &mut n, 1);
-            }
-        }
-    }
-}
-
 enum End {
     /// Settings changed in a way that needs a new connection (or we were switched off).
     Changed,
@@ -205,7 +87,7 @@ enum End {
 
 fn run(notify: &dyn Fn()) {
     let Some(shared) = SHARED.get() else { return };
-    let wake = shared.wake as HANDLE;
+    let wake = &shared.wake;
     let report = |s: Status, note: Option<String>| {
         if let Ok(mut g) = shared.status.lock() {
             // "Connected" always gets through: the UI must answer each new session.
@@ -216,8 +98,7 @@ fn run(notify: &dyn Fn()) {
         }
         notify();
     };
-    // SAFETY: waiting on our own event.
-    let sleep = |ms: u32| unsafe { WaitForSingleObject(wake, ms) };
+    let sleep = |ms: Option<u32>| wake.sleep(ms);
     let mut backoff = 5;
     loop {
         let w = want();
@@ -226,7 +107,7 @@ fn run(notify: &dyn Fn()) {
         }
         if !w.on || w.app_id.is_empty() {
             report(Status::Off, None);
-            sleep(INFINITE);
+            sleep(None);
             continue;
         }
         let Some(mut pipe) = Pipe::open(w.pipe) else {
@@ -253,7 +134,7 @@ fn run(notify: &dyn Fn()) {
             End::Refused(m) => {
                 report(Status::Failed(m), None);
                 while !differs(&want(), &w) {
-                    sleep(INFINITE);
+                    sleep(None);
                 }
             }
         }
@@ -264,17 +145,17 @@ fn differs(a: &Want, b: &Want) -> bool {
     a.quit || a.on != b.on || a.app_id != b.app_id || a.pipe != b.pipe
 }
 /// Sleeps until the time, but returns early if a setting that matters changed.
-fn wait_until(t: Instant, w: &Want, sleep: &dyn Fn(u32) -> u32) {
+fn wait_until(t: Instant, w: &Want, sleep: &dyn Fn(Option<u32>)) {
     loop {
         let left = t.saturating_duration_since(Instant::now()).as_millis() as u32;
         if left == 0 || differs(&want(), w) {
             return;
         }
-        sleep(left);
+        sleep(Some(left));
     }
 }
 
-fn session(p: &mut Pipe, start: &Want, wake: HANDLE, report: &dyn Fn(Status, Option<String>)) -> (End, bool) {
+fn session(p: &mut Pipe, start: &Want, wake: &Wake, report: &dyn Fn(Status, Option<String>)) -> (End, bool) {
     let mut hello = String::from("{\"v\":1,\"client_id\":");
     quote(&mut hello, &start.app_id);
     hello.push('}');
@@ -297,14 +178,14 @@ fn session(p: &mut Pipe, start: &Want, wake: HANDLE, report: &dyn Fn(Status, Opt
             }
             return fail(&ready, End::Changed);
         }
-        let mut timeout = INFINITE;
+        let mut timeout = None;
         match &ready {
             None => {
                 let left = Duration::from_secs(15).saturating_sub(opened.elapsed());
                 if left.is_zero() {
                     return (End::Lost, false);
                 }
-                timeout = left.as_millis() as u32 + 1;
+                timeout = Some(left.as_millis() as u32 + 1);
             }
             // Wait for the UI to react to "connected", so timers are right the first time.
             Some((_, v)) if w.version > *v && sent.as_ref() != Some(&w.activity) => {
@@ -319,26 +200,15 @@ fn session(p: &mut Pipe, start: &Want, wake: HANDLE, report: &dyn Fn(Status, Opt
                     sent = Some(w.activity);
                     last_send = Some(Instant::now());
                 } else {
-                    timeout = left.as_millis() as u32 + 1;
+                    timeout = Some(left.as_millis() as u32 + 1);
                 }
             }
             _ => {}
         }
-        if !p.begin_read() {
-            return fail(&ready, End::Lost);
-        }
-        let handles = [p.event.0, wake];
-        // SAFETY: both handles are valid for the duration of the wait.
-        let r = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout) };
-        if r == WAIT_FAILED {
-            return fail(&ready, End::Lost);
-        }
-        if r != WAIT_OBJECT_0 {
-            continue;
-        }
-        match p.end_read() {
-            Some(b) => inbox.extend_from_slice(b),
-            None => return fail(&ready, End::Lost),
+        match p.wait(wake, timeout) {
+            Got::Data(b) => inbox.extend_from_slice(b),
+            Got::Nothing => continue,
+            Got::Closed => return fail(&ready, End::Lost),
         }
         while inbox.len() >= 8 {
             let word = |i: usize| u32::from_le_bytes([inbox[i], inbox[i + 1], inbox[i + 2], inbox[i + 3]]);

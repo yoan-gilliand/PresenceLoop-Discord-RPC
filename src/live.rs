@@ -402,10 +402,10 @@ pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
     let (mut m, mut k) = (0, None);
     for part in s.split('+') {
         match part.trim().to_ascii_uppercase().as_str() {
-            "ALT" => m |= 1,
+            "ALT" | "OPTION" => m |= 1,
             "CTRL" | "CONTROL" => m |= 2,
             "SHIFT" => m |= 4,
-            "WIN" => m |= 8,
+            "WIN" | "CMD" | "COMMAND" => m |= 8,
             x if k.is_none() => {
                 let b = x.as_bytes();
                 k = Some(if b.len() == 1 && b[0].is_ascii_alphanumeric() {

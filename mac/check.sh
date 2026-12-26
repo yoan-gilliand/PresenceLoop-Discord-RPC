@@ -1,0 +1,52 @@
+#!/bin/bash
+# Runs the built app against a pretend Discord and checks what it sends. Used by the automatic builds.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+cat > "$work/a.ini" <<'INI'
+[settings]
+rotation=1
+rotate_seconds=60
+theme=1
+check_updates=0
+[profile]
+title=Film night
+app_id=123456789012345678
+name=Cinema
+details=Watching a classic
+state=With friends
+party_size=2
+party_max=5
+large_image=poster
+small_image=star
+button1_text=My list
+button1_url=example.com
+type=2
+time=7
+minutes=95
+rotate=1
+[profile]
+title=Coding
+app_id=123456789012345678
+details=Building something
+programs=code.exe
+rotate=1
+[profile]
+title=Music
+app_id=123456789012345678
+details=Lo-fi mix
+rotate=1
+[profile]
+title=Evening
+hours=20:00-20:01
+INI
+python3 mac/fake_discord.py "$TMPDIR/discord-ipc-0" > "$work/log" &
+sleep 1
+mkdir -p "${1:-$work}"
+target/mac/PresenceLoop.app/Contents/MacOS/PresenceLoop --settings "$work/a.ini" --snapshot "${1:-$work}" &
+app=$!
+( sleep 60; kill $app 2>/dev/null ) &
+wait $app
+cat "$work/log"
+grep -q '"details":"Watching a classic"' "$work/log"
+grep -q '^op2' "$work/log" # said goodbye when quitting

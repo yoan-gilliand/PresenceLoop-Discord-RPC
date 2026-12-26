@@ -1,0 +1,349 @@
+//! The bridge to Swift: a handful of C functions that exchange text. See `mac/core.h`.
+//!
+//! Swift sends short commands and reads back one JSON picture of everything it has to draw, so all
+//! rules and limits stay in Rust. Strings returned here must be given back to `pl_free`.
+use crate::json::quote;
+use crate::live;
+use crate::model::*;
+use crate::state::{St, Tone};
+use crate::{rpc, sys, update};
+use std::ffi::{c_char, CStr, CString};
+use std::sync::Mutex;
+
+static APP: Mutex<Option<St>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut St) -> R) -> Option<R> {
+    APP.lock().ok()?.as_mut().map(f)
+}
+fn give(s: String) -> *mut c_char {
+    CString::new(s.replace('\0', "")).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+/// # Safety
+/// `p` must be null or a NUL-terminated string.
+unsafe fn take(p: *const c_char) -> String {
+    if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+}
+
+/// # Safety
+/// `p` must come from one of these functions and not have been freed yet.
+#[no_mangle]
+pub unsafe extern "C" fn pl_free(p: *mut c_char) {
+    if !p.is_null() {
+        drop(CString::from_raw(p));
+    }
+}
+
+/// Loads the settings. False if the file exists but can't be read, in which case nothing may be saved.
+/// # Safety
+/// `path` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn pl_open(path: *const c_char) -> bool {
+    let path = std::path::PathBuf::from(take(path));
+    let cfg = match std::fs::read(&path) {
+        Ok(b) => read_config(&String::from_utf8_lossy(&b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(_) => return false,
+    };
+    if let Ok(mut a) = APP.lock() {
+        *a = Some(St::new(path, String::new(), cfg));
+    }
+    true
+}
+
+/// Starts the connection to Discord. `changed` is called from another thread.
+#[no_mangle]
+pub extern "C" fn pl_start(changed: extern "C" fn()) {
+    rpc::start(move || changed());
+}
+
+/// Facts about the computer. `battery` is -1 without one; `running` is one name per line.
+/// # Safety
+/// `running` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn pl_facts(cpu_idle: u64, cpu_total: u64, ram: u32, battery: i32, uptime_s: u64, idle_s: u32, running: *const c_char) {
+    let running = take(running).lines().map(|l| l.to_lowercase() + ".exe").collect();
+    if let Ok(mut f) = sys::FACTS.lock() {
+        *f = sys::Facts { cpu: (cpu_idle, cpu_total), ram, battery: u32::try_from(battery).ok(), uptime_s, idle_s, running };
+    }
+}
+
+/// Decides what to show. Returns the milliseconds until it should be asked again, or -1 for never.
+#[no_mangle]
+pub extern "C" fn pl_evaluate() -> i64 {
+    with(|s| s.evaluate()).flatten().unwrap_or(-1)
+}
+
+/// Runs a command; see the match for the list. Returns text for the few that answer, otherwise null.
+/// # Safety
+/// `cmd` and `text` must be NUL-terminated strings (`text` may be null).
+#[no_mangle]
+pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) -> *mut c_char {
+    let (cmd, text) = (take(cmd), take(text));
+    let n = usize::try_from(a).unwrap_or(usize::MAX);
+    let mut answer = None;
+    with(|s| match cmd.as_str() {
+        // The profile being edited: a text field, a choice (index * 100 + value).
+        "field" if n < s.draft.f.len() => s.draft.f[n] = text,
+        "choice" if n / 100 < 3 && n % 100 < [TYPES.len(), DISPLAYS.len(), TIMES.len()][n / 100] => s.draft.c[n / 100] = n % 100,
+        // Settings: text, drop-down (index * 100 + value), switch.
+        "global" if n < s.cfg.g.len() => { s.cfg.g[n] = text; s.save() }
+        "setting" if n / 100 < 4 && n % 100 < [THEMES.len(), ACCENTS.len(), SCALES.len(), PIPES.len()][n / 100] => { s.cfg.s[n / 100] = n % 100; s.save() }
+        "switch" => if let Some(t) = [T::Rotation, T::Shuffle, T::Startup, T::StartHidden, T::ShowOnLaunch, T::CloseToTray, T::TopMost, T::Updates].get(n) { s.flip(*t); s.save() }
+        "every" => s.set_every(a.max(15) as u64),
+        // The list, by position.
+        "select" => s.select_row(n),
+        "show" => s.show_row(n),
+        "member" => s.toggle_member(n),
+        "move" => s.move_row(n / 1000, n % 1000),
+        "duplicate" => s.duplicate(),
+        "delete" => s.delete(),
+        "new" => s.new_profile(),
+        "import" => {
+            let (name, body) = text.split_once('\n').unwrap_or(("", &text));
+            answer = s.import(body, name).then(|| "ok".to_string());
+        }
+        "export" => {
+            let mut out = String::new();
+            write_profile(&mut out, &s.draft);
+            answer = Some(out);
+        }
+        "saveshow" => s.save_and_show(),
+        "save" => s.save(),
+        "next" => s.next_profile(),
+        "on" => { s.on = a != 0; s.note = None }
+        "note" => s.note = Some(text).filter(|t| !t.is_empty()),
+        "sample" => s.sample_cpu(),
+        "connection" => answer = s.connection_changed().then(|| "new".to_string()),
+        "hotkey" => answer = live::parse_hotkey(&text).map(|(m, k)| format!("{m} {k}")),
+        "newer" => answer = update::newer(&text).map(|(v, h)| format!("{v} {h}")),
+        "quit" => { s.save(); rpc::quit() }
+        _ => {}
+    });
+    answer.map_or(std::ptr::null_mut(), give)
+}
+
+/// # Safety
+/// `data` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pl_sha256(data: *const u8, len: usize) -> *mut c_char {
+    give(update::sha256(if len == 0 { &[] } else { std::slice::from_raw_parts(data, len) }))
+}
+
+/// Writes JSON without having to think about commas.
+struct Json(String);
+impl Json {
+    fn key(&mut self, k: &str) -> &mut Self {
+        self.comma();
+        quote(&mut self.0, k);
+        self.0.push(':');
+        self
+    }
+    fn comma(&mut self) {
+        if !self.0.ends_with(['{', '[', ':']) && !self.0.is_empty() {
+            self.0.push(',');
+        }
+    }
+    fn s(&mut self, v: &str) {
+        self.comma();
+        quote(&mut self.0, v);
+    }
+    fn raw(&mut self, v: impl ToString) {
+        self.comma();
+        self.0.push_str(&v.to_string());
+    }
+    fn list<T>(&mut self, v: impl IntoIterator<Item = T>, mut f: impl FnMut(&mut Self, T)) {
+        self.comma();
+        self.0.push('[');
+        for x in v {
+            f(self, x);
+        }
+        self.0.push(']');
+    }
+    fn obj(&mut self, f: impl FnOnce(&mut Self)) {
+        self.comma();
+        self.0.push('{');
+        f(self);
+        self.0.push('}');
+    }
+}
+
+/// The fixed lists behind menus.
+#[no_mangle]
+pub extern "C" fn pl_options() -> *mut c_char {
+    let mut j = Json(String::new());
+    j.obj(|j| {
+        let mut texts = |k: &str, v: &[&str]| j.key(k).list(v, |j, t| j.s(t));
+        texts("types", &TYPES);
+        texts("displays", &DISPLAYS);
+        texts("times", &TIMES);
+        texts("themes", &THEMES);
+        texts("pipes", &PIPES);
+        texts("accents", &ACCENTS.map(|a| a.0));
+        texts("tokens", &live::TOKENS.map(|t| t.0));
+        texts("tokenHelp", &live::TOKENS.map(|t| t.1));
+        texts("every", &EVERY.map(|e| e.1));
+        j.key("accentColours").list(ACCENTS, |j, a| j.raw(a.1));
+        j.key("everySeconds").list(EVERY, |j, e| j.raw(e.0));
+        j.key("version").s(update::VERSION);
+    });
+    give(j.0)
+}
+
+/// Everything the window and the menu show right now.
+#[no_mangle]
+pub extern "C" fn pl_snapshot() -> *mut c_char {
+    let text = with(|s| {
+        let c = s.ctx(s.draft.uid);
+        let v = live::build(&s.draft, &c);
+        let (line, tone) = s.status_line();
+        let mut j = Json(String::new());
+        j.obj(|j| {
+            j.key("on").raw(s.on);
+            j.key("selected").raw(s.index(s.sel));
+            j.key("status").s(&line);
+            j.key("tone").raw(match tone { Tone::Off => 0, Tone::Good => 1, Tone::Wait => 2, Tone::Bad => 3 });
+            j.key("fields").list(&s.draft.f, |j, f| j.s(f));
+            j.key("choices").list(s.draft.c, |j, n| j.raw(n));
+            j.key("globals").list(&s.cfg.g, |j, g| j.s(g));
+            j.key("settings").list(s.cfg.s, |j, n| j.raw(n));
+            j.key("switches").list(s.cfg.t, |j, b| j.raw(b));
+            j.key("everySeconds").raw(s.rotate_ms() / 1000);
+            j.key("members").raw(s.cfg.profiles.iter().filter(|p| p.rotate).count());
+            // Progress of the current turn, or -1 when the rotation isn't what decides.
+            j.key("turn").raw(if s.rotating() { 1.0 - ((s.rot_next - c.now_ms) as f64 / s.rotate_ms() as f64).clamp(0.0, 1.0) } else { -1.0 });
+            j.key("rows").list(0..s.cfg.profiles.len(), |j, n| {
+                if let Some(r) = s.row(n) {
+                    let id = s.cfg.profiles[n].uid;
+                    j.obj(|j| {
+                        j.key("id").raw(id);
+                        j.key("title").s(&r.title);
+                        j.key("sub").s(&r.sub);
+                        j.key("showing").raw(r.showing);
+                        j.key("member").raw(r.member);
+                    });
+                }
+            });
+            j.key("view").obj(|j| {
+                j.key("kind").raw(v.kind);
+                for (k, t) in [("name", &v.name), ("details", &v.details), ("state", &v.state), ("large", &v.large[0]), ("small", &v.small[0])] {
+                    j.key(k).s(t);
+                }
+                j.key("party").s(&v.party.map_or(String::new(), |(a, b)| format!("({a} of {b})")));
+                j.key("buttons").list(&v.buttons, |j, b| j.s(&b.0));
+                j.key("start").raw(v.start.unwrap_or(0));
+                j.key("end").raw(v.end.unwrap_or(0));
+                j.key("now").raw(c.now_ms);
+                j.key("warnings").list(&v.warnings, |j, w| j.s(w));
+            });
+        });
+        j.0
+    });
+    text.map_or(std::ptr::null_mut(), give)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json;
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    unsafe fn run(cmd: &str, a: i64, text: &str) -> Option<String> {
+        let (c, t) = (CString::new(cmd).unwrap(), CString::new(text).unwrap());
+        own(pl_do(c.as_ptr(), a, t.as_ptr()))
+    }
+    unsafe fn own(p: *mut c_char) -> Option<String> {
+        (!p.is_null()).then(|| {
+            let s = take(p);
+            pl_free(p);
+            s
+        })
+    }
+    fn frame(s: &mut impl Read) -> (u32, String) {
+        let mut h = [0u8; 8];
+        s.read_exact(&mut h).unwrap();
+        let mut b = vec![0; u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize];
+        s.read_exact(&mut b).unwrap();
+        (u32::from_le_bytes([h[0], h[1], h[2], h[3]]), String::from_utf8(b).unwrap())
+    }
+
+    /// Drives the whole core the way the Mac app does, against a pretend Discord.
+    #[test]
+    fn whole_app() {
+        let dir = std::env::temp_dir().join(format!("presenceloop-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for v in ["XDG_RUNTIME_DIR", "TMPDIR"] {
+            std::env::set_var(v, &dir);
+        }
+        let server = UnixListener::bind(dir.join("discord-ipc-0")).unwrap();
+        static TX: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *TX.lock().unwrap() = Some(tx);
+        extern "C" fn changed() {
+            let _ = TX.lock().unwrap().as_ref().unwrap().send(());
+        }
+        let ini = CString::new(dir.join("a.ini").to_str().unwrap()).unwrap();
+        unsafe {
+            assert!(pl_open(ini.as_ptr()));
+            let apps = CString::new("Blender\nFinder").unwrap();
+            pl_facts(10, 20, 42, -1, 3600, 0, apps.as_ptr());
+            pl_start(changed);
+            run("field", F::AppId as i64, "123456789012345678");
+            run("field", F::Details as i64, "Hello \"{ram}\"");
+            run("saveshow", 0, "");
+            pl_evaluate();
+            let (mut c, _) = server.accept().unwrap();
+            assert_eq!(frame(&mut c), (0, "{\"v\":1,\"client_id\":\"123456789012345678\"}".into()));
+            let hi = br#"{"cmd":"DISPATCH","evt":"READY","data":{"user":{"username":"bob"}}}"#;
+            // In pieces, as a socket may deliver it.
+            c.write_all(&1u32.to_le_bytes()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            c.write_all(&(hi.len() as u32).to_le_bytes()).unwrap();
+            c.write_all(hi).unwrap();
+            loop {
+                rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                if run("connection", 0, "").is_some() {
+                    break;
+                }
+            }
+            pl_evaluate();
+            let (op, body) = frame(&mut c);
+            assert_eq!(op, 1);
+            assert!(body.contains(r#""details":"Hello \"42%\"""#), "{body}");
+
+            // A rule on an app name, written the Windows way, takes over.
+            run("new", 0, "");
+            run("field", F::Title as i64, "Art");
+            run("field", F::Details as i64, "Modelling");
+            run("field", F::Programs as i64, "blender.exe");
+            run("save", 0, "");
+            assert!(pl_evaluate() > 0);
+            let (_, body) = frame(&mut c);
+            assert!(body.contains("Modelling"), "{body}");
+
+            let j = own(pl_snapshot()).unwrap();
+            let j = json::parse(j.as_bytes()).expect("snapshot is valid JSON");
+            assert_eq!(j.num("selected"), Some(1.0));
+            assert_eq!(j.text("status"), Some("Showing \"Art\" as bob"));
+            assert!(json::parse(own(pl_options()).unwrap().as_bytes()).is_some());
+
+            run("move", 1000, "");
+            run("member", 0, "");
+            assert_eq!(run("import", 0, "x\n<html>"), None);
+            assert_eq!(run("import", 0, "Old\n<Preset><Details>a</Details></Preset>").as_deref(), Some("ok"));
+            assert_eq!(run("hotkey", 0, "Cmd+Option+K").as_deref(), Some("9 75"));
+            let saved = std::fs::read_to_string(dir.join("a.ini")).unwrap();
+            assert!(saved.find("title=Art").unwrap() < saved.find("title=My status").unwrap() && saved.contains("title=Old"));
+            // Nonsense must be ignored, not crash.
+            for cmd in ["field", "choice", "global", "setting", "switch", "select", "show", "member", "move", "zzz"] {
+                run(cmd, 99_999, "x");
+                run(cmd, -1, "x");
+            }
+            run("quit", 0, "");
+            let mut rest = Vec::new();
+            c.read_to_end(&mut rest).unwrap();
+            assert_eq!(&rest[rest.len() - 10..rest.len() - 2], &[2, 0, 0, 0, 2, 0, 0, 0]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

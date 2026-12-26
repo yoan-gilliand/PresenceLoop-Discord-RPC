@@ -3,11 +3,11 @@
 //! Rule used throughout: `STATE` is only borrowed for short stretches that make no call which could
 //! send a window message, because such a message would re-enter this code.
 use crate::gfx::{Canvas, Icon};
-use crate::live::{self, Ctx, View};
-use crate::model::*;
-use crate::rpc::{self, Status};
-use crate::sys::{self, wide};
-use crate::update;
+use presenceloop_core::live::{self, View};
+use presenceloop_core::model::*;
+use presenceloop_core::state::{clock, St, Tone};
+use presenceloop_core::sys::{self, wide};
+use presenceloop_core::{rpc, update};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -160,40 +160,6 @@ fn find(k: K) -> usize {
 
 // ---------------------------------------------------------------- state
 
-struct St {
-    cfg: Config,
-    path: PathBuf,
-    instance: String,
-    /// The profile being edited, and its unsaved copy.
-    sel: u32,
-    draft: Profile,
-    page: u8,
-    on: bool,
-    /// What the user picked, where the rotation is, and what is actually shown.
-    base: u32,
-    /// The rule that matches now, and one the user overruled by picking something else.
-    rule: Option<u32>,
-    overruled: Option<u32>,
-    rot: u32,
-    rot_next: i64,
-    active: Option<u32>,
-    away: bool,
-    shown_ms: i64,
-    started_ms: i64,
-    connected_ms: i64,
-    sessions: u32,
-    status: Status,
-    note: Option<String>,
-    cpu_prev: (u64, u64),
-    cpu_at: i64,
-    cpu: u32,
-    next_uid: u32,
-    /// Newest version the user has been notified about.
-    told: String,
-    /// Control index of the last text box used, for "Insert live text".
-    last_edit: usize,
-}
-
 thread_local! {
     static STATE: RefCell<Option<St>> = const { RefCell::new(None) };
     static LOADING: Cell<bool> = const { Cell::new(false) };
@@ -229,175 +195,6 @@ fn unit() -> f32 {
 }
 fn rc(x: i32, y: i32, w: i32, h: i32) -> RECT {
     RECT { left: px(x), top: px(y), right: px(x + w), bottom: px(y + h) }
-}
-
-impl St {
-    fn ctx(&self, uid: u32) -> Ctx {
-        let now = sys::now_ms();
-        Ctx {
-            now_ms: now,
-            local: sys::local_now(),
-            connected_ms: if matches!(self.status, Status::Connected(_)) { self.connected_ms } else { now },
-            started_ms: self.started_ms,
-            shown_ms: if self.active == Some(uid) { self.shown_ms } else { now },
-            refresh_ms: self.refresh_ms(),
-            uptime_s: sys::uptime_s(),
-            cpu: self.cpu,
-            ram: sys::ram_percent(),
-            battery: sys::battery(),
-            to_utc: sys::to_utc,
-        }
-    }
-    fn refresh_ms(&self) -> i64 {
-        self.cfg.number(G::RefreshSecs, 30, 15, 86_400) as i64 * 1000
-    }
-    fn rotate_ms(&self) -> i64 {
-        self.cfg.number(G::RotateSecs, 60, 15, 86_400) as i64 * 1000
-    }
-    fn profile(&self, uid: u32) -> Option<&Profile> {
-        self.cfg.profiles.iter().find(|p| p.uid == uid)
-    }
-    fn index(&self, uid: u32) -> usize {
-        self.cfg.profiles.iter().position(|p| p.uid == uid).unwrap_or(0)
-    }
-    fn sample_cpu(&mut self) {
-        let now = sys::now_ms();
-        if (now - self.cpu_at).abs() < 900 {
-            return;
-        }
-        let t = sys::cpu_times();
-        let (idle, total) = (t.0.saturating_sub(self.cpu_prev.0), t.1.saturating_sub(self.cpu_prev.1));
-        if total > 0 {
-            self.cpu = (100 - (idle * 100 / total).min(100)) as u32;
-        }
-        self.cpu_prev = t;
-        self.cpu_at = now;
-    }
-    /// Copies the edited profile back and writes the settings file.
-    fn save(&mut self) {
-        let i = self.index(self.sel);
-        self.cfg.profiles[i] = self.draft.clone();
-        self.cfg.base = self.index(self.base);
-        if let Err(e) = sys::save(&self.path, &write_config(&self.cfg)) {
-            self.note = Some(format!("Couldn't save settings: {e}"));
-        }
-    }
-    fn select(&mut self, uid: u32) {
-        if let Some(p) = self.profile(uid).cloned() {
-            self.sel = uid;
-            self.draft = p;
-        }
-    }
-    fn add(&mut self, mut p: Profile, after: usize) -> bool {
-        if self.cfg.profiles.len() >= MAX_PROFILES {
-            return false;
-        }
-        p.uid = self.next_uid;
-        self.next_uid += 1;
-        let uid = p.uid;
-        self.cfg.profiles.insert((after + 1).min(self.cfg.profiles.len()), p);
-        self.select(uid);
-        true
-    }
-    /// Makes a profile the chosen one right now.
-    fn show(&mut self, uid: u32) {
-        self.base = uid;
-        self.rot = uid;
-        self.rot_next = sys::now_ms() + self.rotate_ms();
-        self.active = None;
-        self.overruled = self.rule;
-    }
-    fn app_id(p: &Profile) -> &str {
-        let id = p.t(F::AppId);
-        if (15..=22).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) { id } else { "" }
-    }
-
-    /// Works out what should be shown, tells the connection thread, and returns when to look again.
-    fn evaluate(&mut self) -> Option<i64> {
-        let now = sys::now_ms();
-        let c = &self.cfg;
-        let mut wake: Vec<i64> = Vec::new();
-        if !self.on {
-            self.active = None;
-            rpc::set(false, "", 0, None);
-            return None;
-        }
-        self.rule = None;
-        if c.profiles.iter().any(|p| p.has_rules()) {
-            let need = c.profiles.iter().any(|p| !p.t(F::Programs).is_empty());
-            let running = if need { sys::running() } else { Vec::new() };
-            self.rule = live::rule_match(c, &running, &sys::local_now());
-            wake.push(10_000);
-        }
-        // A hand-picked profile stays until the situation that triggered the rule changes.
-        if self.rule != self.overruled {
-            self.overruled = None;
-        }
-        let mut target = self.rule.filter(|_| self.overruled.is_none());
-        if c.on(T::Rotation) && c.profiles.iter().any(|p| p.rotate) {
-            if now >= self.rot_next || self.rot_next - now > self.rotate_ms() || self.profile(self.rot).is_none() {
-                let shuffle = c.on(T::Shuffle).then(|| (now as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33);
-                self.rot = live::next_in_rotation(c, self.rot, shuffle).unwrap_or(self.base);
-                self.rot_next = now + self.rotate_ms();
-            }
-            target = target.or(Some(self.rot));
-            wake.push(self.rot_next - now);
-        }
-        let target = target.unwrap_or(self.base);
-        if self.active != Some(target) {
-            self.active = Some(target);
-            self.shown_ms = now;
-        }
-        let away_min = self.cfg.number(G::IdleMinutes, 0, 0, 100_000);
-        self.away = away_min > 0 && sys::idle_s() as u64 >= away_min * 60;
-        if away_min > 0 {
-            wake.push(10_000);
-        }
-        let Some(p) = self.profile(target).cloned() else { return None };
-        if live::is_live(&p) {
-            self.sample_cpu();
-            let r = self.refresh_ms();
-            wake.push(r - now.rem_euclid(r) + 20);
-        }
-        let v = live::build(&p, &self.ctx(target));
-        match p.c[C::Time as usize] {
-            4 => {
-                let l = sys::local_now();
-                wake.push((86_400 - (l.h * 3600 + l.mi * 60 + l.s) as i64) * 1000 + 1000);
-            }
-            7 => wake.extend(v.end.map(|e| e - now + 50)),
-            _ => {}
-        }
-        rpc::set(true, St::app_id(&p), self.cfg.s[S::Pipe as usize], (!self.away).then(|| v.json()));
-        wake.into_iter().min().map(|w| w.clamp(250, 6 * 3_600_000))
-    }
-
-    fn status_line(&self) -> (String, u32) {
-        let (good, wait, bad) = (0x3BA55D, 0xD9A021, 0xE0525E);
-        let shown = self.active.and_then(|u| self.profile(u));
-        let grey = PAL.with(|p| p.get()).dim;
-        if let Some(n) = &self.note {
-            return (n.clone(), bad);
-        }
-        if !self.on {
-            return ("Status is off".into(), grey);
-        }
-        if shown.map_or(true, |p| St::app_id(p).is_empty()) {
-            return match shown {
-                Some(p) if !p.t(F::AppId).is_empty() => ("That Application ID doesn't look right. It should be 17 to 20 digits.".into(), bad),
-                _ => ("Add a Discord Application ID, then press Save and show".into(), wait),
-            };
-        }
-        match &self.status {
-            Status::Off | Status::Connecting => ("Connecting to Discord...".into(), wait),
-            Status::Waiting => ("Waiting for Discord to open".into(), wait),
-            Status::Failed(e) => (e.clone(), bad),
-            Status::Connected(_) if self.away => ("Hidden while you're away".into(), grey),
-            Status::Connected(_) if self.active == Some(self.sel) && self.profile(self.sel).map_or(false, |p| *p != self.draft) =>
-                ("You have changes that aren't showing yet".into(), wait),
-            Status::Connected(u) => (format!("Showing \"{}\" as {u}", shown.map_or("", |p| p.title())), good),
-        }
-    }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -451,11 +248,6 @@ fn text(dc: HDC, s: &str, r: RECT, f: usize, c: u32, flags: u32) {
     }
 }
 const LINE: u32 = DT_SINGLELINE | DT_VCENTER;
-
-fn clock(ms: i64) -> String {
-    let s = ms.max(0) / 1000;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
-}
 
 /// The card on the right: roughly what other people will see.
 fn draw_preview(c: &mut Canvas, v: &View, p: &Pal, now: i64) {
@@ -543,8 +335,9 @@ fn paint(h: HWND) {
         return;
     };
     if let Some(t) = hint() {
-        line = (t.into(), p.dim);
+        line = (t.into(), Tone::Off);
     }
+    let dot = match line.1 { Tone::Off => p.dim, Tone::Good => GREEN, Tone::Wait => AMBER, Tone::Bad => 0xE0525E };
     // SAFETY: normal WM_PAINT.
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -578,7 +371,7 @@ fn paint(h: HWND) {
                 }
             }
             let (x, y, fw, fh) = FOOTER;
-            c.dot((x + 5) as f32 * u, (y + 30) as f32 * u, 5.0 * u, line.1);
+            c.dot((x + 5) as f32 * u, (y + 30) as f32 * u, 5.0 * u, dot);
             let area = rc(x + 18, y, fw - 18, fh);
             let th = measure(c.dc, &line.0, area, BODY, DT_WORDBREAK).1;
             let pad = ((area.bottom - area.top) - th).max(0) / 2;
@@ -778,38 +571,6 @@ enum Zone { None, Play, Body, Loop }
 #[derive(Clone, Copy)]
 struct Drag { from: usize, y: i32, on: bool, to: usize }
 
-struct Row { title: String, sub: String, showing: bool, member: bool, rotation: bool, last: bool }
-
-impl St {
-    /// Is the rotation what decides the current status?
-    fn rotating(&self) -> bool {
-        self.on && self.cfg.on(T::Rotation) && self.active == Some(self.rot) && (self.rule.is_none() || self.overruled.is_some())
-            && self.cfg.profiles.iter().any(|p| p.rotate && p.uid != self.rot)
-    }
-    fn row(&self, n: usize) -> Option<Row> {
-        let p = self.cfg.profiles.get(n)?;
-        let p = if p.uid == self.sel { &self.draft } else { p };
-        let showing = self.active == Some(p.uid) && !self.away && matches!(self.status, Status::Connected(_));
-        let next = self.rotating() && !self.cfg.on(T::Shuffle) && live::next_in_rotation(&self.cfg, self.rot, None) == Some(p.uid);
-        let sub = if showing && self.rotating() {
-            format!("Showing, {} left", clock(self.rot_next - sys::now_ms() + 999))
-        } else if showing {
-            if self.rule == Some(p.uid) { "Showing by its rule".into() } else { "Showing now".into() }
-        } else if next {
-            "Up next".into()
-        } else if !p.t(F::Programs).is_empty() {
-            format!("With {}", p.t(F::Programs))
-        } else if p.has_rules() {
-            format!("{} {}", p.t(F::Days), p.t(F::Hours)).trim().to_string()
-        } else if !p.t(F::Details).is_empty() {
-            p.t(F::Details).into()
-        } else {
-            "Empty".into()
-        };
-        Some(Row { title: p.title().into(), sub, showing, member: p.rotate, rotation: self.cfg.on(T::Rotation), last: n + 1 == self.cfg.profiles.len() })
-    }
-}
-
 /// What the mouse is over, explained in the status line. Replaces pop-up tooltips.
 fn hint() -> Option<&'static str> {
     if DRAG.with(|d| d.get()).map_or(false, |d| d.on) {
@@ -847,10 +608,7 @@ fn set_rowhot(v: (i32, Zone)) {
 
 fn select_row(n: usize) {
     let left_settings = st(|s| {
-        s.save();
-        if let Some(u) = s.cfg.profiles.get(n).map(|p| p.uid) {
-            s.select(u);
-        }
+        s.select_row(n);
         s.page == SETTINGS
     }).unwrap_or(false);
     load_controls();
@@ -860,56 +618,24 @@ fn select_row(n: usize) {
     }
 }
 fn show_row(n: usize) {
-    st(|s| {
-        s.save();
-        if let Some(u) = s.cfg.profiles.get(n).map(|p| p.uid) {
-            s.on = true;
-            s.note = None;
-            s.show(u);
-            s.save();
-        }
-    });
+    st(|s| s.show_row(n));
     evaluate();
 }
 fn toggle_member(n: usize) {
-    st(|s| {
-        if let Some(p) = s.cfg.profiles.get_mut(n) {
-            p.rotate = !p.rotate;
-            if p.uid == s.sel {
-                s.draft.rotate = p.rotate;
-            }
-        }
-        s.save();
-    });
+    st(|s| s.toggle_member(n));
     evaluate();
     redraw_controls();
 }
-/// Moves a profile so that it ends up before the one now at `to`.
 fn move_row(from: usize, to: usize) {
-    st(|s| {
-        s.save();
-        let to = if to > from { to - 1 } else { to };
-        if from < s.cfg.profiles.len() && to < s.cfg.profiles.len() {
-            let p = s.cfg.profiles.remove(from);
-            s.cfg.profiles.insert(to, p);
-        }
-        s.save();
-    });
+    st(|s| s.move_row(from, to));
     load_controls();
 }
 fn duplicate() {
-    st(|s| {
-        s.save();
-        let mut p = s.draft.clone();
-        p.set(F::Title, &format!("{} copy", s.draft.title()));
-        let i = s.index(s.sel);
-        s.add(p, i);
-        s.save();
-    });
+    st(|s| s.duplicate());
     load_controls();
 }
 fn delete_selected() {
-    let Some((i, n, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.title().to_string())) else { return };
+    let Some((n, title)) = st(|s| (s.cfg.profiles.len(), s.draft.title().to_string())) else { return };
     if n < 2 {
         message("This is your only profile, so it can't be deleted. Add another one first.", MB_ICONINFORMATION);
         return;
@@ -917,16 +643,7 @@ fn delete_selected() {
     if message(&format!("Delete \"{title}\"? This can't be undone."), MB_ICONWARNING | MB_OKCANCEL | MB_DEFBUTTON2) != IDOK {
         return;
     }
-    st(|s| {
-        let gone = s.sel;
-        s.cfg.profiles.remove(i);
-        let next = s.cfg.profiles[i.min(s.cfg.profiles.len() - 1)].uid;
-        if s.base == gone {
-            s.base = next;
-        }
-        s.select(next);
-        s.save();
-    });
+    st(|s| s.delete());
     load_controls();
     evaluate();
 }
@@ -940,15 +657,7 @@ fn rename() {
     }
 }
 fn new_profile() {
-    st(|s| {
-        s.save();
-        let mut p = Config::default().profiles.remove(0);
-        p.set(F::Title, "New profile");
-        p.set(F::AppId, &s.draft.f[F::AppId as usize].clone());
-        let i = s.index(s.sel);
-        s.add(p, i);
-        s.save();
-    });
+    st(|s| s.new_profile());
     load_controls();
     evaluate();
     rename();
@@ -1479,12 +1188,7 @@ fn pick(list: &[&str], current: usize, at: HWND) -> Option<usize> {
 }
 
 fn save_and_show() {
-    st(|s| {
-        s.note = None;
-        s.save();
-        s.on = true;
-        s.show(s.sel);
-    });
+    st(|s| s.save_and_show());
     evaluate();
 }
 fn toggle(on: Option<bool>) {
@@ -1495,17 +1199,7 @@ fn toggle(on: Option<bool>) {
     evaluate();
 }
 fn next_profile() {
-    st(|s| {
-        // The rotation set if there is one, otherwise simply every profile in order.
-        let cur = s.active.unwrap_or(s.base);
-        let n = live::next_in_rotation(&s.cfg, cur, None).unwrap_or_else(|| {
-            let i = (s.index(cur) + 1) % s.cfg.profiles.len();
-            s.cfg.profiles[i].uid
-        });
-        s.on = true;
-        s.show(n);
-        s.save();
-    });
+    st(|s| s.next_profile());
     evaluate();
 }
 fn quit() {
@@ -1577,26 +1271,9 @@ fn file_dialog(save: bool, name: &str) -> Option<PathBuf> {
 }
 
 fn import(path: &std::path::Path) {
-    let ok = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() < 4 << 20).and_then(|_| std::fs::read(path).ok()).and_then(|b| {
-        let t = String::from_utf8_lossy(&b).into_owned();
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let list = match read_crp(&t) {
-            Some(p) => vec![p],
-            None if t.contains("[profile]") => read_config(&t).profiles,
-            None => return None,
-        };
-        st(|s| {
-            s.save();
-            for mut p in list {
-                if p.t(F::Title).is_empty() {
-                    p.set(F::Title, &stem);
-                }
-                s.add(p, usize::MAX - 1);
-            }
-            s.save();
-        })
-    });
-    if ok.is_none() {
+    let data = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() < 4 << 20).and_then(|_| std::fs::read(path).ok());
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if !data.map_or(false, |b| st(|s| s.import(&String::from_utf8_lossy(&b), &name)).unwrap_or(false)) {
         message("That file isn't a PresenceLoop or CustomRP profile.", MB_ICONWARNING);
     }
     load_controls();
@@ -1636,11 +1313,7 @@ fn clicked(i: usize) {
             let cur = st(|s| s.rotate_ms() as u64 / 1000).unwrap_or(0);
             let names: Vec<&str> = EVERY.iter().map(|e| e.1).collect();
             if let Some(n) = pick(&names, EVERY.iter().position(|e| e.0 == cur).unwrap_or(usize::MAX), at) {
-                st(|s| {
-                    s.cfg.g[G::RotateSecs as usize] = EVERY[n].0.to_string();
-                    s.rot_next = sys::now_ms() + s.rotate_ms();
-                    s.save();
-                });
+                st(|s| s.set_every(EVERY[n].0));
                 redraw_controls();
                 evaluate();
             }
@@ -1688,19 +1361,10 @@ fn clicked(i: usize) {
         }
         K::Switch(t) => {
             st(|s| {
-                let v = !s.cfg.on(t);
-                s.cfg.t[t as usize] = v;
-                if t == T::Startup && !startup(&s.instance, v) {
+                s.flip(t);
+                if t == T::Startup && !startup(&s.instance, s.cfg.on(t)) {
                     s.cfg.t[t as usize] = false;
                     s.note = Some("Windows didn't allow changing the startup entry.".into());
-                }
-                if t == T::Rotation {
-                    s.rot_next = 0;
-                    // Switching it on with nothing marked means "all of them".
-                    if v && !s.cfg.profiles.iter().any(|p| p.rotate) {
-                        s.cfg.profiles.iter_mut().for_each(|p| p.rotate = true);
-                        s.draft.rotate = true;
-                    }
                 }
                 s.save();
             });
@@ -1918,18 +1582,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         MSG_RPC => {
-            let (status, note) = rpc::status();
-            let fresh = st(|s| {
-                let n = rpc::sessions();
-                let fresh = n != s.sessions && matches!(status, Status::Connected(_));
-                if fresh {
-                    s.sessions = n;
-                    s.connected_ms = sys::now_ms();
-                }
-                s.status = status;
-                s.note = note.map(|n| format!("Discord: {n}"));
-                fresh
-            }).unwrap_or(false);
+            let fresh = st(|s| s.connection_changed()).unwrap_or(false);
             if fresh { evaluate() } else { refresh_status() }
             0
         }
@@ -2102,18 +1755,7 @@ pub fn main() {
                 return;
             }
         };
-        let now = sys::now_ms();
-        let mut s = St {
-            path, sel: 0, draft: Profile::default(), page: 0,
-            on: cfg.on(T::ShowOnLaunch),
-            base: cfg.profiles[cfg.base].uid,
-            rot: cfg.profiles[cfg.base].uid,
-            rule: None, overruled: None, rot_next: 0, active: None, away: false, shown_ms: now, started_ms: now, connected_ms: now, sessions: 0,
-            status: Status::Off, note: None, cpu_prev: sys::cpu_times(), cpu_at: now, cpu: 0,
-            next_uid: cfg.profiles.len() as u32 + 1, last_edit: 0, told: String::new(), instance, cfg,
-        };
-        s.rot_next = if s.cfg.profiles[s.cfg.base].rotate { now + s.rotate_ms() } else { 0 };
-        s.select(s.base);
+        let mut s = St::new(path, instance, cfg);
         let old_name = run_name(&s.instance).replace("PresenceLoop", "TinyPresence");
         let was_old = sys::startup_enabled(&old_name);
         if was_old {
@@ -2144,7 +1786,7 @@ pub fn main() {
         };
         RegisterClassExW(&wc);
         TASKBAR.with(|t| t.set(RegisterWindowMessageW(w!("TaskbarCreated"))));
-        let h = CreateWindowExW(0, class.as_ptr(), w!("PresenceLoop"), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
+        let h = CreateWindowExW(0, class.as_ptr(), w!("PresenceLoop - Custom Discord Rich Presence (RPC)"), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             CW_USEDEFAULT, CW_USEDEFAULT, 1003, 649, null_mut(), null_mut(), inst, null());
         if h.is_null() {
             message("Windows couldn't create the window.", MB_ICONERROR);
