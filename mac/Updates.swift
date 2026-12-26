@@ -16,9 +16,9 @@ final class Updates: ObservableObject {
     #if PL_TEST
     private let releases = ProcessInfo.processInfo.environment["PL_RELEASES"]!
     #else
-    private let releases = "https://github.com/yoan-gilliand/PresenceLoop/releases"
+    private let releases = "https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases"
     #endif
-    static let page = URL(string: "https://github.com/yoan-gilliand/PresenceLoop/releases/latest")!
+    static let page = URL(string: "https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest")!
 
     /// Text of the update button, or nil when there is nothing to offer.
     var label: String? {

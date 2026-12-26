@@ -170,7 +170,7 @@ pub fn config_path(instance: &str) -> PathBuf {
     }
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("PresenceLoop").join(file)
 }
-/// Settings from version 1.1 and earlier, when the app was called TinyPresence.
+/// Settings from the early builds, when the app was called TinyPresence.
 pub fn old_config_path(instance: &str) -> Option<PathBuf> {
     let file = if instance.is_empty() { "TinyPresence.ini".to_string() } else { format!("TinyPresence-{instance}.ini") };
     let portable = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&file)));

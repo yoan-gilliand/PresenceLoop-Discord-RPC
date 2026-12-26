@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes the version written in Cargo.toml, for Windows and Mac: run it by hand from the
-# Actions tab, or push a tag such as v1.4.0. Installed copies find the new release by themselves.
+# Actions tab, or push a tag such as v1.0.0. Installed copies find the new release by themselves.
 on:
   workflow_dispatch:
   push:

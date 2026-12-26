@@ -9,9 +9,9 @@ use std::sync::Mutex;
 #[cfg(windows)]
 const RELEASES: &str = match option_env!("PRESENCELOOP_RELEASES") {
     Some(test_server) => test_server,
-    None => "https://github.com/yoan-gilliand/PresenceLoop/releases",
+    None => "https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases",
 };
-pub const PAGE: &str = "https://github.com/yoan-gilliand/PresenceLoop/releases/latest";
+pub const PAGE: &str = "https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(windows)]
@@ -275,9 +275,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn https_download() {
-        let b = win::get("https://github.com/yoan-gilliand/PresenceLoop/raw/main/LICENSE", 100_000).expect("download");
+        let b = win::get("https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/raw/main/LICENSE", 100_000).expect("download");
         assert!(b.starts_with(b"MIT License"));
-        assert!(win::get("https://github.com/yoan-gilliand/PresenceLoop/raw/main/missing", 100_000).unwrap_err().contains("404"));
-        assert!(win::get("https://github.com/yoan-gilliand/PresenceLoop/raw/main/LICENSE", 10).is_err());
+        assert!(win::get("https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/raw/main/missing", 100_000).unwrap_err().contains("404"));
+        assert!(win::get("https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/raw/main/LICENSE", 10).is_err());
     }
 }

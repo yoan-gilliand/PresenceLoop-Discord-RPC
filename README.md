@@ -25,7 +25,7 @@ Profiles, rotation, live text and automatic rules. No telemetry, no Discord toke
 
 ## Start
 
-1. Get it from the [latest release](https://github.com/yoan-gilliand/PresenceLoop/releases/latest):
+1. Get it from the [latest release](https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest):
    - **Windows 10 and 11 (64-bit):** download `PresenceLoop.exe` and run it.
    - **macOS 13 or later (Apple silicon and Intel):** download `PresenceLoop-mac.zip`, open it, and move PresenceLoop to Applications. The app isn't registered with Apple, so the first launch is blocked: go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 2. Press **Get an Application ID**, create an application in Discord's Developer Portal, and copy its **Application ID** (never a token or secret).

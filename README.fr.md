@@ -14,7 +14,7 @@ Profils, rotation, texte dynamique et règles automatiques. Sans télémétrie, 
 
 ## Démarrer
 
-1. Prenez la [dernière version](https://github.com/yoan-gilliand/PresenceLoop/releases/latest) :
+1. Prenez la [dernière version](https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest) :
    - **Windows 10 et 11 (64 bits) :** téléchargez `PresenceLoop.exe` et lancez-le.
    - **macOS 13 ou plus récent (Apple silicon et Intel) :** téléchargez `PresenceLoop-mac.zip`, ouvrez-le et placez PresenceLoop dans Applications. L'application n'est pas enregistrée chez Apple, donc le premier lancement est bloqué : allez dans **Réglages Système > Confidentialité et sécurité**, puis choisissez **Ouvrir quand même**.
 2. Cliquez sur **Get an Application ID**, créez une application sur le portail Discord et copiez son **Application ID** (jamais un jeton ni un secret).
