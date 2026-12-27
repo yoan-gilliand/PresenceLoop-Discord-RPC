@@ -9,7 +9,6 @@ Links copied from a Discord chat stop working after a day. Use a picture hosted 
 The small picture only shows together with a big one.
 A button needs both a text and a link.
 The button text is too long and gets cut.
-The group size only shows next to the second line.
 The group size needs two numbers above 0.
 {0} should look like 2027-12-31 18:30.
 The end must be after the start.
@@ -259,3 +258,15 @@ Status
 Minimize
 Cancel
 macOS didn't allow changing the login item: {0}
+Third line
+Third line link
+The group size only shows next to a text: {0}
+Your banner
+Use my Discord banner
+Discord opens in your browser and asks for your permission. PresenceLoop only keeps the banner.
+Or paste an image link
+This only changes the preview, not your Discord profile.
+Another program is in the way. Try again in a moment.
+Your Discord profile has no banner.
+Discord didn't answer as expected. Try again later, or paste a link to your banner.
+Done. You can close this page and go back to PresenceLoop.

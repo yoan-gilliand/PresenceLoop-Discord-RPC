@@ -39,12 +39,17 @@ pub fn sessions() -> u32 {
 
 /// Who Discord says we are, for the preview.
 #[derive(Clone, Default, PartialEq)]
-pub struct User { pub id: String, pub name: String, pub username: String, pub avatar: String }
+pub struct User { pub id: String, pub name: String, pub username: String, pub avatar: String, pub decoration: String }
 static USER: Mutex<Option<User>> = Mutex::new(None);
 pub fn user() -> Option<User> {
     USER.lock().ok().and_then(|u| u.clone())
 }
 impl User {
+    /// Address of the ornament around the profile picture.
+    pub fn ornament(&self) -> Option<String> {
+        let ok = !self.decoration.is_empty() && self.decoration.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        ok.then(|| format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=160&passthrough=false", self.decoration))
+    }
     /// Address of the profile picture, or nothing if Discord sent something odd.
     pub fn picture(&self) -> Option<String> {
         let plain = |s: &str| !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
@@ -248,7 +253,8 @@ fn session(p: &mut Pipe, start: &Want, wake: &Wake, report: &dyn Fn(Status, Opti
                             let name: String = name.chars().take(40).collect();
                             let get = |k: &str| user.and_then(|u| u.text(k)).unwrap_or("").chars().take(80).collect::<String>();
                             if let Ok(mut u) = USER.lock() {
-                                *u = Some(User { id: get("id"), name: name.clone(), username: get("username"), avatar: get("avatar") });
+                                *u = Some(User { id: get("id"), name: name.clone(), username: get("username"), avatar: get("avatar"),
+                                    decoration: user.and_then(|u| u.get("avatar_decoration_data")).and_then(|d| d.text("asset")).unwrap_or("").chars().take(80).collect() });
                             }
                             ready = Some((name.clone(), want().version));
                             SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

@@ -99,7 +99,7 @@ pub fn sha256(data: &[u8]) -> String {
 }
 
 #[cfg(windows)]
-pub use win::{check, clean, get, install};
+pub use win::{check, clean, get, install, request};
 
 #[cfg(windows)]
 mod win {
@@ -122,6 +122,10 @@ mod win {
 
     /// Downloads a page or file with Windows' own HTTPS client, which checks certificates.
     pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+        request("GET", url, "", b"", max)
+    }
+    /// `headers` are complete lines, each ending in a line break.
+    pub fn request(method: &str, url: &str, headers: &str, body: &[u8], max: usize) -> Result<Vec<u8>, String> {
         let (secure, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
             (Some(r), _) => (true, r),
             (_, Some(r)) => (false, r),
@@ -143,12 +147,12 @@ mod win {
         let close = f!("WinHttpCloseHandle", unsafe extern "system" fn(H) -> i32);
         let timeouts = f!("WinHttpSetTimeouts", unsafe extern "system" fn(H, i32, i32, i32, i32) -> i32);
         let connect = f!("WinHttpConnect", unsafe extern "system" fn(H, *const u16, u16, u32) -> H);
-        let request = f!("WinHttpOpenRequest", unsafe extern "system" fn(H, *const u16, *const u16, *const u16, *const u16, *const *const u16, u32) -> H);
+        let open_request = f!("WinHttpOpenRequest", unsafe extern "system" fn(H, *const u16, *const u16, *const u16, *const u16, *const *const u16, u32) -> H);
         let send = f!("WinHttpSendRequest", unsafe extern "system" fn(H, *const u16, u32, *const c_void, u32, u32, usize) -> i32);
         let receive = f!("WinHttpReceiveResponse", unsafe extern "system" fn(H, *mut c_void) -> i32);
         let header = f!("WinHttpQueryHeaders", unsafe extern "system" fn(H, u32, *const u16, *mut c_void, *mut u32, *mut u32) -> i32);
         let read = f!("WinHttpReadData", unsafe extern "system" fn(H, *mut c_void, u32, *mut u32) -> i32);
-        let (agent, host, path) = (wide(&format!("PresenceLoop/{VERSION}")), wide(host), wide(path));
+        let (agent, host, path, method, headers) = (wide(&format!("PresenceLoop/{VERSION}")), wide(host), wide(path), wide(method), wide(headers));
         const OFFLINE: &str = "Couldn't reach GitHub.";
         // SAFETY: strings are NUL-terminated and outlive the calls; handles are checked and owned.
         unsafe {
@@ -162,8 +166,9 @@ mod win {
             timeouts(s.0, 15_000, 15_000, 15_000, 30_000);
             let c = own(connect(s.0, host.as_ptr(), port, 0))?;
             // 0x00800000: HTTPS. Redirects are followed, but WinHTTP never goes from https to http.
-            let r = own(request(c.0, null(), path.as_ptr(), null(), null(), null(), if secure { 0x0080_0000 } else { 0 }))?;
-            if send(r.0, null(), 0, null(), 0, 0, 0) == 0 || receive(r.0, null_mut()) == 0 {
+            let r = own(open_request(c.0, method.as_ptr(), path.as_ptr(), null(), null(), null(), if secure { 0x0080_0000 } else { 0 }))?;
+            let lines = if headers.len() > 1 { headers.as_ptr() } else { null() };
+            if send(r.0, lines, headers.len() as u32 - 1, if body.is_empty() { null() } else { body.as_ptr() as *const c_void }, body.len() as u32, body.len() as u32, 0) == 0 || receive(r.0, null_mut()) == 0 {
                 return Err(OFFLINE.into());
             }
             let (mut status, mut len) = (0u32, 4u32);

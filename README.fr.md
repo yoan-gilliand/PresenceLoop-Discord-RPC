@@ -31,7 +31,7 @@ Il n'y a rien à configurer sur le portail développeur de Discord.
 - **Deux boutons** avec vos liens.
 - **9 langues**, thèmes sombre et clair.
 
-C'est une petite app native : pas de token Discord, pas de compte, pas de statistiques. [À quoi elle se connecte](docs/guide.fr.md#ce-quelle-touche)
+C'est une petite app native : ne demande jamais votre token ni votre mot de passe Discord, pas de statistiques. [À quoi elle se connecte](docs/guide.fr.md#ce-quelle-touche)
 
 ## Licence
 

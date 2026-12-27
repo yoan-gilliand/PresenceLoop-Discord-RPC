@@ -3,6 +3,7 @@
 //! Swift sends short commands and reads back one JSON picture of everything it has to draw, so all
 //! rules and limits stay in Rust. Strings returned here must be given back to `pl_free`.
 use crate::json::quote;
+use crate::account;
 use crate::lang;
 use crate::live;
 use crate::model::*;
@@ -140,6 +141,30 @@ pub unsafe extern "C" fn pl_tr(text: *const c_char) -> *mut c_char {
     give(lang::tr(&take(text)).to_string())
 }
 
+/// Starts asking for the banner: returns the page to open in the browser, or null.
+#[no_mangle]
+pub extern "C" fn pl_login() -> *mut c_char {
+    let Some((url, l)) = account::begin() else { return std::ptr::null_mut() };
+    if let Ok(mut g) = LOGIN.lock() {
+        *g = Some(l);
+    }
+    give(url)
+}
+/// Blocks until the browser comes back. Returns the body to send for access, or null if the user said no.
+#[no_mangle]
+pub extern "C" fn pl_login_wait() -> *mut c_char {
+    let Some(l) = LOGIN.lock().ok().and_then(|mut g| g.take()) else { return std::ptr::null_mut() };
+    account::wait(&l).map_or(std::ptr::null_mut(), |c| give(account::form(&c, &l.verifier)))
+}
+static LOGIN: Mutex<Option<account::Login>> = Mutex::new(None);
+/// What to keep from the profile Discord returned.
+/// # Safety
+/// `text` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn pl_banner(text: *const c_char) -> *mut c_char {
+    give(account::banner(take(text).as_bytes()).unwrap_or_default())
+}
+
 /// # Safety
 /// `data` must point to `len` readable bytes.
 #[no_mangle]
@@ -192,7 +217,6 @@ pub extern "C" fn pl_options() -> *mut c_char {
     j.obj(|j| {
         let mut texts = |k: &str, v: &[&str]| j.key(k).list(v, |j, t| j.s(t));
         texts("types", &TYPES);
-        texts("displays", &DISPLAYS);
         texts("times", &TIMES);
         texts("themes", &THEMES);
         texts("pipes", &PIPES);
@@ -201,7 +225,6 @@ pub extern "C" fn pl_options() -> *mut c_char {
         texts("tokenHelp", &live::TOKENS.map(|t| t.1));
         texts("languages", &lang::NAMES);
         j.key("accentColours").list(ACCENTS, |j, a| j.raw(a.1));
-        j.key("timeOrder").list(TIME_ORDER, |j, n| j.raw(n));
         j.key("version").s(update::VERSION);
     });
     give(j.0)
@@ -222,12 +245,16 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("problems").list(s.problems(&v.warnings), |j, p| j.s(&p));
             j.key("active").raw(s.active == Some(s.sel));
             j.key("images").list(&s.cfg.images, |j, i| j.s(i));
-            j.key("lines").list(s.draft.lines(), |j, f| j.raw(f as usize));
+            j.key("lines").list(s.draft.lines(), |j, f| j.raw(*f as usize));
+            j.key("displays").list(s.draft.display_names(), |j, d| j.s(d));
+            j.key("timers").list(s.draft.timers(), |j, n| j.raw(n));
+            j.key("appName").s(s.app_name());
             j.key("app").s(St::app_id(&s.draft));
             let u = rpc::user().unwrap_or_default();
             j.key("user").s(&u.name);
             j.key("username").s(&u.username);
             j.key("avatar").s(&u.picture().unwrap_or_default());
+            j.key("ornament").s(&u.ornament().unwrap_or_default());
             j.key("tone").raw(match tone { Tone::Off => 0, Tone::Good => 1, Tone::Wait => 2, Tone::Bad => 3 });
             j.key("fields").list(&s.draft.f, |j, f| j.s(f));
             j.key("choices").list(s.draft.c, |j, n| j.raw(n));

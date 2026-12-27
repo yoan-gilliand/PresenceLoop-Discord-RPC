@@ -9,7 +9,6 @@ Links aus einem Discord-Chat funktionieren nach einem Tag nicht mehr. Nimm ein B
 Das kleine Bild erscheint nur zusammen mit einem großen.
 Eine Schaltfläche braucht Text und Link.
 Der Text der Schaltfläche ist zu lang und wird gekürzt.
-Die Gruppengröße erscheint nur neben der zweiten Zeile.
 Die Gruppengröße braucht zwei Zahlen über 0.
 {0}: schreibe zum Beispiel 2027-12-31 18:30.
 Das Ende muss nach dem Anfang liegen.
@@ -259,3 +258,15 @@ Status
 Im Dock ablegen
 Abbrechen
 macOS hat die Änderung des Anmeldeobjekts nicht erlaubt: {0}
+Dritte Zeile
+Link der dritten Zeile
+Die Gruppengröße erscheint nur neben einem Text: {0}
+Dein Banner
+Mein Discord-Banner nutzen
+Discord öffnet sich im Browser und fragt um Erlaubnis. PresenceLoop behält nur das Banner.
+Oder Bildlink einfügen
+Das ändert nur die Vorschau, nicht dein Discord-Profil.
+Ein anderes Programm ist im Weg. Versuche es gleich noch einmal.
+Dein Discord-Profil hat kein Banner.
+Discord hat nicht wie erwartet geantwortet. Versuche es später oder füge einen Link zu deinem Banner ein.
+Fertig. Du kannst diese Seite schließen und zu PresenceLoop zurückkehren.

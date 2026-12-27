@@ -11,6 +11,12 @@ Paste a link to an image or a GIF. Pictures you have used stay in the picker.
 - To use uploaded files instead, create your own application in [Discord's Developer Portal](https://discord.com/developers/applications), add them under **Rich Presence > Art Assets**, and paste its **Application ID** (never a token or secret) in **More options > Discord app ID**. They then appear in the picker.
 - The preview can't show every format, such as WebP on Windows. Discord may still display it.
 
+## Your banner
+
+Discord doesn't tell apps about your banner, so the preview shows a blur of your profile picture. Click the banner to use the real one: Discord opens in your browser and asks for your permission to read your basic profile. PresenceLoop asks one question, gives the access back and keeps only the banner's address. If you change your banner later, press the button again.
+
+Discord offers no way to read your custom status (the text bubble) or whether you are online, so the preview can't show them.
+
 ## Several statuses
 
 | Mouse | Keyboard | Action |
@@ -46,7 +52,7 @@ Turn on activity sharing in Discord's Activity Privacy settings. Discord hides y
 
 ## What it touches
 
-- **Discord app:** the local pipe or socket `discord-ipc-N`. It never asks for a token.
+- **Discord app:** the local pipe or socket `discord-ipc-N`. It never asks you for a token.
 - **Pictures:** while the window is open, the preview loads your picture links from their sites, and your profile picture and uploaded pictures from Discord. Turn off **Load pictures** to prevent it.
 - **Updates:** while **Check for updates** is on, it reads this project's latest release on GitHub at launch and once a day. It downloads and replaces the program only when you press the update button, after checking the file against the release's SHA-256.
 - **Settings:** `%APPDATA%\PresenceLoop\PresenceLoop.ini` on Windows, `~/Library/Application Support/PresenceLoop/PresenceLoop.ini` on the Mac. On Windows, to make it portable, put a file named `PresenceLoop.ini` next to the program.
@@ -72,12 +78,13 @@ The only dependency is Microsoft's `windows-sys`, which is just declarations of 
 | `mac/*.swift`, `src/ffi.rs` | Mac interface and its bridge to Rust |
 | `src/state.rs` | What to show and when, shared by both |
 | `src/rpc.rs` | Local connection to Discord |
+| `src/account.rs` | The one-time question about your banner |
 | `src/live.rs` | Live text, rules, rotation, checks |
 | `src/model.rs` | Statuses, settings, CustomRP import |
 | `src/lang.rs`, `src/lang/` | Languages, one text per line |
 | `src/update.rs` | Updates from GitHub releases |
 
-**Another Discord application:** the built-in ID is in `src/state.rs`. For the automatic builds, set `DISCORD_APP_ID` under **Settings > Secrets and variables > Actions**, as a variable or a secret. The ID is public in any case.
+**Another Discord application:** the built-in ID is in `src/state.rs`. For the automatic builds, set `DISCORD_APP_ID` under **Settings > Secrets and variables > Actions**, as a variable or a secret. The ID is public in any case. For the banner button, open that application's **OAuth2** page, turn on **Public Client** and add the redirect `http://127.0.0.1:47823/callback`.
 
 ## Publish a version
 

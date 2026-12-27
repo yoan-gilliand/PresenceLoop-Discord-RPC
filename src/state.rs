@@ -408,6 +408,13 @@ impl St {
     }
 }
 
+impl St {
+    /// What Discord shows when the name is left blank: the application's own name.
+    pub fn app_name(&self) -> &'static str {
+        if St::app_id(&self.draft) == BUILT_IN_APP { "PresenceLoop" } else { "..." }
+    }
+}
+
 pub struct Row { pub title: String, pub sub: String, pub image: String, pub app: String, pub showing: bool, pub member: bool, pub rotation: bool, pub last: bool }
 
 impl St {

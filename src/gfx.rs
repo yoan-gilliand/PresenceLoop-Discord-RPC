@@ -14,7 +14,7 @@ pub struct Canvas {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Plus, Minus, Close, Check, Sliders, Left, Right }
+pub enum Icon { Plus, Minus, Close, Check, Sliders, Left, Right, Pencil }
 
 impl Canvas {
     /// An off-screen picture of `r`, in the same coordinates as `target`.
@@ -115,9 +115,11 @@ impl Canvas {
         let (hw, hh) = ((r.right - r.left) as f32 / 2.0, (r.bottom - r.top) as f32 / 2.0);
         let (cx, cy) = (r.left as f32 + hw, r.top as f32 + hh);
         let rad = rad.min(hw).min(hh).max(0.0);
-        let (sx, sy) = (p.w as f32 / (hw * 2.0), p.h as f32 / (hh * 2.0));
+        // Fills the frame and cuts what sticks out, as Discord does.
+        let k = (p.w as f32 / (hw * 2.0)).min(p.h as f32 / (hh * 2.0));
+        let (ox, oy) = (p.w as f32 / 2.0, p.h as f32 / 2.0);
         // Averages several points when shrinking, so small thumbnails stay clean.
-        let n = (sx.max(sy).ceil() as i32).clamp(1, 6);
+        let n = (k.ceil() as i32).clamp(1, 6);
         self.paint_with([r.left as f32, r.top as f32, r.right as f32, r.bottom as f32], |x, y| {
             let (dx, dy) = ((x - cx).abs() - hw + rad, (y - cy).abs() - hh + rad);
             let d = dx.max(dy).min(0.0) + dx.max(0.0).hypot(dy.max(0.0)) - rad;
@@ -125,7 +127,7 @@ impl Canvas {
             for j in 0..n {
                 for i in 0..n {
                     let at = |v: i32| (v as f32 + 0.5) / n as f32 - 0.5;
-                    let c = p.at((x + at(i) - r.left as f32) * sx - 0.5, (y + at(j) - r.top as f32) * sy - 0.5);
+                    let c = p.at((x + at(i) - cx) * k + ox - 0.5, (y + at(j) - cy) * k + oy - 0.5);
                     for k in 0..4 {
                         sum[k] += c[k];
                     }
@@ -153,6 +155,7 @@ impl Canvas {
             Icon::Minus => l(-5.0, 0.0, 5.0, 0.0),
             Icon::Close => { l(-4.0, -4.0, 4.0, 4.0); l(-4.0, 4.0, 4.0, -4.0); }
             Icon::Check => { l(-4.0, 0.2, -1.2, 3.0); l(-1.2, 3.0, 4.2, -3.0); }
+            Icon::Pencil => { l(-4.0, 4.0, -3.0, 1.5); l(-3.0, 1.5, 3.0, -4.5); l(3.0, -4.5, 4.7, -2.8); l(4.7, -2.8, -1.4, 3.2); l(-1.4, 3.2, -4.0, 4.0); }
             Icon::Left => { l(2.0, -4.0, -2.0, 0.0); l(-2.0, 0.0, 2.0, 4.0); }
             Icon::Right => { l(-2.0, -4.0, 2.0, 0.0); l(2.0, 0.0, -2.0, 4.0); }
             Icon::Sliders => {

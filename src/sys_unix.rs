@@ -76,6 +76,11 @@ pub fn to_utc(l: Local) -> Option<i64> {
     (s != -1).then_some(s * 1000)
 }
 
+/// Unpredictable bytes from the system.
+pub fn random(b: &mut [u8]) -> bool {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(b)).is_ok()
+}
 /// Writes to a temporary file first, so a crash or full disk can't destroy existing settings.
 pub fn save(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(d) = path.parent() {

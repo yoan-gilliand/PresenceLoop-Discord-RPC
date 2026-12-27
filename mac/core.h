@@ -12,6 +12,9 @@ void pl_facts(uint64_t cpu_idle, uint64_t cpu_total, uint32_t ram, int32_t batte
 int64_t pl_evaluate(void);
 char *pl_do(const char *command, int64_t number, const char *text);
 char *pl_tr(const char *text);
+char *pl_login(void);
+char *pl_login_wait(void);
+char *pl_banner(const char *profile);
 char *pl_sha256(const uint8_t *data, size_t length);
 char *pl_options(void);
 char *pl_snapshot(void);

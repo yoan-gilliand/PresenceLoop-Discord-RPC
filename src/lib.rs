@@ -1,6 +1,7 @@
 //! PresenceLoop's shared core: everything except the windows people see.
 //! It talks to the Discord app on this computer. The only internet access is the optional update check and,
 //! while the window is open, the optional pictures.
+pub mod account;
 pub mod json;
 pub mod lang;
 pub mod live;
