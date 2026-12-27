@@ -1,0 +1,261 @@
+Bonjour
+Bon après-midi
+Bonsoir
+{0} : coupé à {1} caractères.
+{0} : il faut au moins 2 caractères.
+{0} : ce n'est pas un lien web valide.
+Les liens copiés depuis une conversation Discord ne marchent plus après un jour. Utilisez une image hébergée ailleurs.
+"{0}" n'est pas un lien. Les noms d'image ne marchent qu'avec votre propre identifiant d'application Discord.
+La petite image ne s'affiche qu'avec une grande.
+Un bouton a besoin d'un texte et d'un lien.
+Le texte du bouton est trop long et sera coupé.
+La taille du groupe ne s'affiche qu'à côté de la deuxième ligne.
+La taille du groupe demande deux nombres au-dessus de 0.
+{0} : écrivez par exemple 2027-12-31 18:30.
+La fin doit être après le début.
+Indiquez combien de minutes ça dure.
+Tapez une durée comme 627:17:36.
+Impossible d'enregistrer les réglages : {0}
+Cet identifiant d'application Discord semble faux. Il a 17 à 20 chiffres.
+En direct, {0}
+En direct
+Masqué pendant votre absence
+En attente de Discord
+Ensuite
+Avec {0}
+Cliquez pour afficher
+Statut vide
+Appuyez sur les touches
+Aucun
+Choisir un fichier
+Ouvrir
+Jamais
+Après {0} min
+Toutes les {0} s
+ce que vous voulez
+Précédent
+Les images que vous utilisez apparaîtront ici.
+Collez un lien d'image ou de GIF
+Texte au survol
+Lien au clic
+Retirer
+Insérer un texte dynamique
+Minutes
+Heures : minutes : secondes
+Texte du bouton
+Discord vous cache vos propres boutons. Vos amis, eux, les voient.
+L'afficher tout seul
+Avec cette app
+Choisir
+Entre
+Toute la journée
+Début
+Fin
+Intégré
+Automatique
+Dupliquer
+Supprimer
+Fermer
+Vos statuts
+Nouveau statut
+Défilement auto
+Moins longtemps
+Durée de chacun
+Plus longtemps
+Petite image
+Image
+Minuteur
++ ajouter un bouton
+Plus d'options
+Chargement...
+Réglages
+Version {0}, à jour
+Version {0}, impossible de vérifier les mises à jour
+Version {0}
+Cliquez sur votre carte pour changer ce que vous voulez.
+Vos amis le voient tout de suite.
+Votre profil
+Ouvrez Discord pour le voir ici
+reste {0}
++ minuteur
+({0} sur {1})
+{0} chacun
+C'est votre seul statut. Ajoutez-en un autre avant de le supprimer.
+Supprimer "{0}" ? C'est définitif.
+Afficher maintenant
+Dans le défilement
+Renommer
+Monter
+Descendre
+Exporter...
+Impossible d'enregistrer le fichier : {0}
+Passer à la {0}
+Mise à jour...
+Redémarrage...
+PresenceLoop {0} est disponible
+Cliquez ici pour ouvrir PresenceLoop, puis mettez à jour.
+Ouvrir la page de téléchargement ?
+Une autre app utilise déjà {0}.
+"{0}" n'est pas un raccourci. Essayez Ctrl+Alt+H.
+Masquer mon statut
+Afficher mon statut
+Statut suivant
+Ouvrir PresenceLoop
+Quitter
+Ce fichier n'est pas un statut PresenceLoop ou CustomRP.
+Une autre app...
+Windows n'a pas permis de changer le démarrage automatique.
+Impossible de lire vos réglages : PresenceLoop s'est arrêté pour ne pas les abîmer.
+Windows n'a pas pu créer la fenêtre.
+Démarrage
+Démarrer avec l'ordinateur
+Ouvrir en arrière-plan
+Afficher le statut tout de suite
+Continuer une fois fermé
+Chercher les mises à jour
+Raccourcis
+Masquer ou afficher mon statut
+Sauvegarde
+Importer des statuts
+Dossier des réglages
+Apparence
+Thème
+Couleur
+Langue
+Taille
+Toujours au premier plan
+Discord
+Quel Discord
+Masquer quand je suis absent
+Actualiser les textes dynamiques
+Charger les images
+Défiler dans le désordre
+Que faites-vous ?
+Choisir une image
+Choisir une petite image
+Écrivez sur votre carte
+Boutons
+Sous votre nom
+Taille du groupe
+Nom dans la liste
+ID d'app Discord
++ première ligne
++ deuxième ligne
++ troisième ligne
+Affiche les statuts cochés, l'un après l'autre.
+Votre statut reste jusqu'à ce que vous en changiez.
+Terminé
+Masquer
+Afficher
+Masqué
+Pas affiché
+Connexion à Discord
+En attente de l'ouverture de Discord
+En direct sur Discord
+Ce n'est pas celui affiché
+Ignoré
+Discord ne reconnaît pas cet identifiant d'application.
+janvier
+février
+mars
+avril
+mai
+juin
+juillet
+août
+septembre
+octobre
+novembre
+décembre
+dimanche
+lundi
+mardi
+mercredi
+jeudi
+vendredi
+samedi
+lun
+mar
+mer
+jeu
+ven
+sam
+dim
+Heure, sur 24 h
+Heure, sur 12 h
+Date
+Jour de la semaine
+Jour du mois
+Mois
+Année
+Bonjour / bon après-midi / bonsoir
+Utilisation du processeur
+Utilisation de la mémoire
+Niveau de la batterie
+Depuis quand l'ordinateur est allumé
+Depuis quand ce statut est affiché
+Temps restant jusqu'à une date
+Jours restants jusqu'à une date
+Jours depuis une date
+Au hasard à chaque actualisation
+Première ligne
+Deuxième ligne
+Texte de l'image
+Texte de la petite image
+Lien de la première ligne
+Lien de la deuxième ligne
+Lien de l'image
+Lien de la petite image
+Lien du bouton 1
+Lien du bouton 2
+Nom de l'activité
+Joue à
+Écoute
+Regarde
+Participe à
+Aucun minuteur
+Depuis l'ouverture de Discord
+Depuis l'ouverture de PresenceLoop
+Depuis maintenant
+Mon heure locale
+Depuis une date
+Compte à rebours
+Barre de progression
+Le nombre que je veux
+Comme l'ordinateur
+Sombre
+Clair
+1er ouvert
+2e ouvert
+3e ouvert
+4e ouvert
+Bleu
+Bleu-vert
+Vert
+Orange
+Rouge
+Rose
+Violet
+Gris
+Menthe
+Le composant web de Windows n'est pas disponible.
+Impossible de joindre GitHub.
+Le téléchargement a été interrompu.
+Le fichier est plus gros que prévu.
+Les informations de version sont abîmées.
+Le fichier ne correspond pas à la version publiée, il n'a pas été installé.
+Annuler la saisie
+Rétablir
+Couper
+Copier
+Coller
+Tout sélectionner
+À propos de PresenceLoop
+Masquer PresenceLoop
+Quitter PresenceLoop
+Édition
+Fenêtre
+Statut
+Réduire
+Annuler
+macOS n'a pas permis de changer l'ouverture automatique : {0}

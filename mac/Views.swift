@@ -1,10 +1,13 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
+// The window shows the user's Discord profile. Clicking a part of the card opens a bubble next to it with
+// everything about that part, and changes go to Discord by themselves. Same layout as on Windows.
+//
 // Every gap and size comes from the Fibonacci sequence: 3 5 8 13 21 34 55 89 144 233 377 610 987.
-// The window is 987 x 610 and the sidebar 233, as on Windows.
 let sideWidth: CGFloat = 233
-let formWidth: CGFloat = 433
-let cardWidth: CGFloat = 258
+let cardWidth: CGFloat = 377
+let bubbleWidth: CGFloat = 290
 
 extension Color {
     init(rgb: Int) {
@@ -15,45 +18,47 @@ extension Color {
             NSColor(Color(rgb: a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light))
         })
     }
-    static let page = dynamic(0xFFFFFF, 0x1C1D22)
-    static let side = dynamic(0xF3F4F7, 0x15161A)
-    static let box = dynamic(0xFFFFFF, 0x25272E)
-    static let hover = dynamic(0xE9EBF0, 0x30333C)
-    static let edge = dynamic(0xCBCFD8, 0x3A3D48)
-    static let ink = dynamic(0x1B1D22, 0xEEEFF2)
-    static let dim = dynamic(0x5A606D, 0xA3A7B3)
-    static let live = dynamic(0x23783F, 0x63C985)
-    static let good = Color(rgb: 0x3BA55D)
+    static let page = dynamic(0xEDEDED, 0x161616)
+    static let side = dynamic(0xE2E2E2, 0x0F0F0F)
+    static let panel = dynamic(0xFAFAFA, 0x202020)
+    static let card = dynamic(0xEFEFEF, 0x2C2C2C)
+    static let hover = dynamic(0xD6D6D6, 0x3A3A3A)
+    static let edge = dynamic(0xA8A8A8, 0x5A5A5A)
+    static let ink = dynamic(0x161616, 0xF2F2F2)
+    static let dim = dynamic(0x595959, 0xB0B0B0)
     static let wait = Color(rgb: 0xD9A021)
     static let bad = Color(rgb: 0xE0525E)
 }
 
+/// The accent colour, plus a version of it that reads well as text.
+struct Accent {
+    let rgb: Int
+    var fill: Color { Color(rgb: rgb) }
+    var ink: Color {
+        let part = { (f: (Int) -> Int) in (0...2).reduce(0) { $0 | f(rgb >> ($1 * 8) & 255) << ($1 * 8) } }
+        return .dynamic(part { $0 * 9 / 20 }, part { $0 + (255 - $0) / 4 })
+    }
+    static var now: Accent {
+        let c = Core.shared
+        return Accent(rgb: c.options.accentColours[c.s.settings[Setting.accent.rawValue]])
+    }
+}
+
 struct RootView: View {
     @ObservedObject var core = Core.shared
-    var accent: Color { Color(rgb: core.options.accentColours[core.s.settings[Setting.accent.rawValue]]) }
-
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar(accent: accent).frame(width: sideWidth).background(Color.side)
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 21) {
-                    VStack(alignment: .leading, spacing: 21) {
-                        Tabs(accent: accent).frame(height: 34)
-                        PageView().frame(width: formWidth, height: 442, alignment: .top)
-                    }
-                    Preview(accent: accent).frame(width: cardWidth, height: 497, alignment: .top)
-                }
-                .padding(.top, 21)
-                Spacer(minLength: 0)
-                Footer(accent: accent).frame(height: 34).padding(.bottom, 21)
+            Sidebar().frame(width: sideWidth).background(Color.side)
+            Group {
+                if core.settings { SettingsPage() } else { ProfilePage() }
             }
-            .padding(.horizontal, 21)
+            .frame(width: 754, height: 610)
         }
         .frame(width: 987, height: 610)
         .background(Color.page)
         .foregroundStyle(Color.ink)
         .font(.system(size: 13))
-        .tint(accent)
+        .tint(Accent.now.fill)
         .onDrop(of: [.fileURL], isTargeted: nil) { items in
             for i in items {
                 _ = i.loadObject(ofClass: URL.self) { u, _ in
@@ -65,552 +70,863 @@ struct RootView: View {
     }
 }
 
-// MARK: The profile list
+// MARK: The list of statuses
 
 struct Sidebar: View {
     @ObservedObject var core = Core.shared
-    let accent: Color
     @State private var hovered: Int?
 
-    var selection: Binding<Int?> {
-        Binding(get: { core.s.rows.indices.contains(core.s.selected) ? core.s.rows[core.s.selected].id : nil },
-                set: { if let id = $0 { core.select(id) } })
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text("Profiles").font(.system(size: 17, weight: .semibold))
-                Spacer()
-                Menu {
-                    Button("New Profile") { core.act("new"); core.rename() }
-                    Button("Import a Profile or CustomRP Preset...") { core.importDialog() }
-                } label: {
-                    Image(systemName: "plus").frame(width: 34, height: 34).modifier(Box())
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("New profile, or import one").accessibilityLabel("Add a profile")
-            }
-            .frame(height: 34)
-            .padding(.leading, 8)
-
-            List(selection: selection) {
+        VStack(alignment: .leading, spacing: 3) {
+            List {
                 ForEach(core.s.rows) { row in
-                    RowView(row: row, hovered: hovered == row.id, rotating: core.isOn(.rotation), accent: accent)
-                        .tag(row.id)
-                        .onHover { inside in
-                            hovered = inside ? row.id : (hovered == row.id ? nil : hovered)
-                            core.hint = inside ? "Double-click to show, drag to move, right-click for more" : ""
-                        }
-                        .listRowInsets(EdgeInsets())
+                    RowView(row: row, selected: core.index(row.id) == core.s.selected, hovered: hovered == row.id)
+                        .onHover { inside in hovered = inside ? row.id : (hovered == row.id ? nil : hovered) }
+                        .contextMenu { menu(row) }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 3, trailing: 0))
                         .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
                 .onMove { from, to in
                     if let f = from.first { core.act("move", f * 1000 + to) }
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .padding(.horizontal, -10) // the sidebar style adds its own margin
-            .contextMenu(forSelectionType: Int.self) { ids in
-                if let id = ids.first, let i = core.index(id) {
-                    Button("Show Now") { core.act("show", i) }
-                    Button(core.s.rows[i].member ? "Remove from Rotation" : "Add to Rotation") { core.act("member", i) }
-                    Divider()
-                    Button("Rename") { core.select(id); core.rename() }
-                    Button("Duplicate") { core.select(id); core.act("duplicate") }
-                    Button("Export...") { core.select(id); core.export() }
-                    Divider()
-                    Button("Delete...") { core.select(id); core.deleteSelected() }
-                } else {
-                    Button("New Profile") { core.act("new"); core.rename() }
-                    Button("Import...") { core.importDialog() }
-                }
-            } primaryAction: { ids in
-                if let id = ids.first, let i = core.index(id) { core.act("show", i) }
-            }
-            .onDeleteCommand { core.deleteSelected() }
-
-            RotationCard(accent: accent)
-
-            Button { core.page = core.page == .settings ? .text : .settings } label: {
+            .environment(\.defaultMinListRowHeight, 59)
+            .padding(.horizontal, -8) // the list adds its own margin
+            Button { core.newStatus() } label: {
                 HStack(spacing: 13) {
-                    Image(systemName: "gearshape.fill").foregroundStyle(Color.dim)
-                    Text("Settings").fontWeight(core.page == .settings ? .semibold : .regular)
+                    Image(systemName: "plus")
+                    Text(t("New status"))
                     Spacer()
                 }
-                .padding(.horizontal, 13).frame(height: 34)
-                .background(core.page == .settings ? Color.hover : .clear, in: RoundedRectangle(cornerRadius: 5))
-                .contentShape(Rectangle())
+                .foregroundStyle(Color.dim).padding(.horizontal, 13).frame(height: 42).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            LoopCard()
         }
-        .padding(.horizontal, 13).padding(.vertical, 21)
+        .padding(.horizontal, 13).padding(.top, 21).padding(.bottom, 13)
+    }
+    @ViewBuilder func menu(_ row: Row) -> some View {
+        if let i = core.index(row.id) {
+            Button(t("Show now")) { core.show(row.id) }
+            Toggle(t("In the loop"), isOn: Binding(get: { row.member }, set: { _ in core.act("member", i) }))
+            Divider()
+            Button(t("Rename")) { core.select(row.id); core.rename() }
+            Button(t("Duplicate")) { core.select(row.id); core.act("duplicate") }
+            Button(t("Move up")) { core.act("move", i * 1000 + i - 1) }.disabled(i == 0)
+            Button(t("Move down")) { core.act("move", i * 1000 + i + 2) }.disabled(i + 1 >= core.s.rows.count)
+            Button(t("Export...")) { core.select(row.id); core.export() }
+            Divider()
+            Button(t("Delete")) { core.select(row.id); core.deleteSelected() }
+        }
     }
 }
 
 struct RowView: View {
+    @ObservedObject var core = Core.shared
     let row: Row
-    let hovered, rotating: Bool
-    let accent: Color
-    var index: Int { Core.shared.index(row.id) ?? 0 }
-
+    let selected, hovered: Bool
     var body: some View {
-        HStack(spacing: 8) {
-            Button { Core.shared.act("show", index) } label: {
-                ZStack {
-                    if hovered && !row.showing {
-                        Circle().fill(Color.edge).frame(width: 26, height: 26)
-                        Image(systemName: "play.fill").font(.system(size: 9))
-                    } else {
-                        Circle().fill(row.showing ? Color.good : Color.dim.opacity(0.6)).frame(width: row.showing ? 10 : 6)
-                    }
+        VStack(spacing: 3) {
+            HStack(spacing: 11) {
+                Picture(app: row.app, key: row.image, plus: false).frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.title).fontWeight(selected ? .semibold : .regular).lineLimit(1)
+                    Text(row.sub).font(.system(size: 11)).foregroundStyle(row.showing ? Accent.now.ink : Color.dim).lineLimit(1)
                 }
-                .frame(width: 34, height: 34).contentShape(Rectangle())
+                Spacer(minLength: 0)
+                if core.isOn(.rotation) {
+                    Button { if let i = core.index(row.id) { core.act("member", i) } } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 5).fill(row.member ? Color.ink : .clear)
+                            RoundedRectangle(cornerRadius: 5).strokeBorder(row.member ? Color.ink : Color.edge, lineWidth: 1.8)
+                            if row.member { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.page) }
+                        }
+                        .frame(width: 18, height: 18).frame(width: 28, height: 42).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("In the loop")).accessibilityValue(row.member ? "1" : "0")
+                }
             }
-            .buttonStyle(.plain).help("Show this profile now").accessibilityLabel("Show \(row.title) now")
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.title).fontWeight(.medium).lineLimit(1)
-                Text(row.sub).font(.system(size: 11)).foregroundStyle(row.showing ? Color.live : Color.dim).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Button { Core.shared.act("member", index) } label: {
-                Image(systemName: "repeat").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(row.member ? (rotating ? accent : Color.dim) : Color.dim.opacity(hovered ? 0.6 : 0))
-                    .frame(width: 34, height: 34).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(row.member ? "In the rotation. Click to take it out" : "Click to add it to the rotation")
-            .accessibilityLabel(row.member ? "Remove \(row.title) from the rotation" : "Add \(row.title) to the rotation")
+            if row.showing && core.s.turn >= 0 && core.bubble == nil { Bar(value: core.s.turn, fill: Accent.now.fill) }
         }
-        .frame(height: 50)
+        .padding(.horizontal, 8).frame(height: 59)
+        .background(selected ? Color.dynamic(0xFAFAFA, 0x262626) : hovered ? Color.dynamic(0xEFEFEF, 0x1C1C1C) : .clear, in: RoundedRectangle(cornerRadius: 13))
+        .contentShape(Rectangle())
+        .onTapGesture { core.show(row.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { core.show(row.id) }
     }
 }
 
-struct RotationCard: View {
+struct LoopCard: View {
     @ObservedObject var core = Core.shared
-    let accent: Color
+    @State private var text = ""
+    @FocusState private var focus: Bool
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(get: { core.isOn(.rotation) }, set: { _ in core.flip(.rotation) })) {
                 HStack {
-                    Text(core.s.members > 0 ? "Rotation (\(core.s.members))" : "Rotation").fontWeight(.semibold)
+                    Text(t("Auto-switch")).fontWeight(.semibold)
                     Spacer()
                 }
             }
             .toggleStyle(.switch).frame(height: 21)
-            .help("Take turns showing the profiles marked with arrows")
-            HStack(spacing: 8) {
-                let now = core.options.everySeconds.firstIndex(of: core.s.everySeconds)
-                Dropdown(items: core.options.every, selected: now, title: "Every \(core.s.everySeconds) s") {
-                    core.act("every", core.options.everySeconds[$0])
+            Text(core.isOn(.rotation) ? t("Shows the ticked ones, one after the other.") : t("Your status stays until you change it."))
+                .font(.system(size: 11)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+            if core.isOn(.rotation) {
+                HStack(spacing: 0) {
+                    step("minus", t("Less time"), 0)
+                    TextField(t("Time for each"), text: $text)
+                        .textFieldStyle(.plain).multilineTextAlignment(.center).focused($focus)
+                        .onAppear { show() }
+                        .onChange(of: core.s.every) { _ in show() }
+                        .onChange(of: focus) { on in
+                            if on { text = core.s.every } else { core.act("every", 0, text); show() }
+                        }
+                        .onSubmit { focus = false }
+                    step("plus", t("More time"), 1)
                 }
-                Button { core.flip(.shuffle) } label: {
-                    Image(systemName: "shuffle").frame(width: 34, height: 34)
-                        .foregroundStyle(core.isOn(.shuffle) ? Color.white : Color.ink)
-                        .modifier(Box(fill: core.isOn(.shuffle) ? accent : .box))
-                }
-                .buttonStyle(.plain).help("Rotate in random order").accessibilityLabel("Random order")
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 8))
             }
-            Bar(value: max(0, core.s.turn), accent: accent).opacity(core.s.turn < 0 ? 0 : 1)
         }
         .padding(13)
-        .background(Color.page, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge))
+        .background(Color.dynamic(0xFAFAFA, 0x1C1C1C), in: RoundedRectangle(cornerRadius: 13))
+    }
+    private func show() { if !focus { text = t("{0} each", core.s.every) } }
+    private func step(_ icon: String, _ label: String, _ up: Int) -> some View {
+        Button { core.act("everystep", up) } label: { Image(systemName: icon).frame(width: 34, height: 34).contentShape(Rectangle()) }
+            .buttonStyle(.plain).accessibilityLabel(label)
     }
 }
 
 // MARK: Building blocks
 
-struct Box: ViewModifier {
-    var fill = Color.box
-    var edge = Color.edge
-    func body(content: Content) -> some View {
-        content.background(fill, in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(edge))
-            .contentShape(Rectangle())
-    }
-}
 struct Bar: View {
     let value: Double
-    let accent: Color
+    var fill = Color.ink
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.edge)
-                Capsule().fill(accent).frame(width: g.size.width * min(1, value))
+                Capsule().fill(fill).frame(width: g.size.width * min(1, max(0, value)))
             }
         }
         .frame(height: 3)
     }
 }
-struct Dropdown: View {
-    let items: [String]
-    let selected: Int?
-    var title: String?
-    let pick: (Int) -> Void
+/// A picture filling its frame, or what to show in its place.
+struct Picture: View {
+    @ObservedObject var pictures = Pictures.shared
+    let app, key: String
+    var plus = true
     var body: some View {
-        Menu {
-            ForEach(items.indices, id: \.self) { i in
-                Button { pick(i) } label: {
-                    if i == selected { Label(items[i], systemImage: "checkmark") } else { Text(items[i]) }
+        Color.clear.overlay {
+            switch pictures.find(app, key) {
+            case .ready(let i): Image(nsImage: i).resizable().interpolation(.high).scaledToFill()
+            case .loading: Color.hover
+            case .failed:
+                ZStack {
+                    Color.hover
+                    if key.isEmpty {
+                        if plus { Image(systemName: "plus") }
+                    } else {
+                        Text((key.split(separator: "/").last ?? "").prefix { $0 != "?" }).font(.system(size: 10)).lineLimit(1).padding(3)
+                    }
                 }
             }
-        } label: {
-            HStack {
-                Text(selected.map { items[$0] } ?? title ?? "").lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.dim)
-            }
-            .padding(.horizontal, 13).frame(maxWidth: .infinity).frame(height: 34).modifier(Box())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .clipped()
     }
 }
-struct Labelled<Content: View>: View {
-    let label: String
-    @ViewBuilder let content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Color.dim).frame(height: 21, alignment: .leading)
-            content.frame(maxWidth: .infinity).frame(height: 34)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain).accessibilityLabel(label)
-    }
-}
-struct TextBox: View {
-    let hint: String
-    @Binding var text: String
-    var focusOn = 0
-    var focused: () -> Void = {}
-    @FocusState private var focus: Bool
-    var body: some View {
-        TextField(hint, text: $text)
-            .textFieldStyle(.plain).focused($focus)
-            .padding(.horizontal, 13).frame(height: 34)
-            .modifier(Box(edge: focus ? .accentColor : .edge))
-            .onChange(of: focus) { if $0 { focused() } }
-            .onChange(of: focusOn) { _ in focus = true }
-            .onTapGesture { focus = true }
-    }
-}
-struct FieldRow: View {
-    @ObservedObject var core = Core.shared
-    let label: String
-    let field: Field
-    let hint: String
-    init(_ label: String, _ field: Field, _ hint: String) { (self.label, self.field, self.hint) = (label, field, hint) }
-    var body: some View {
-        Labelled(label: label) {
-            TextBox(hint: hint, text: Binding(get: { core.field(field) }, set: { if $0 != core.field(field) { core.set(field, $0) } }),
-                    focusOn: field == .title ? core.renames : 0, focused: { core.lastField = field })
-                .onSubmit { core.act("saveshow") }
-        }
-    }
-}
-struct ChoiceRow: View {
-    @ObservedObject var core = Core.shared
-    let label: String
-    let choice: Choice
-    let items: [String]
-    var body: some View {
-        Labelled(label: label) { Dropdown(items: items, selected: core.s.choices[choice.rawValue]) { core.set(choice, $0) } }
-    }
-}
-struct SettingRow: View {
-    @ObservedObject var core = Core.shared
-    let label: String
-    let setting: Setting
-    let items: [String]
-    var body: some View {
-        Labelled(label: label) { Dropdown(items: items, selected: core.s.settings[setting.rawValue]) { core.set(setting, $0) } }
-    }
-}
-/// Applied when the user leaves the field, so that half-typed shortcuts aren't registered.
-struct GlobalRow: View {
-    @ObservedObject var core = Core.shared
-    let label: String
-    let global: Global
-    let hint: String
-    @State private var text = ""
-    @FocusState private var focus: Bool
-    var body: some View {
-        Labelled(label: label) {
-            TextField(hint, text: $text).textFieldStyle(.plain).focused($focus)
-                .padding(.horizontal, 13).frame(height: 34).modifier(Box(edge: focus ? .accentColor : .edge))
-                .onAppear { text = core.s.globals[global.rawValue] }
-                .onChange(of: focus) { if !$0 { apply() } }
-                .onSubmit { apply() }
-                .onDisappear { apply() }
-        }
-    }
-    private func apply() {
-        if text != core.s.globals[global.rawValue] { core.set(global, text) }
-    }
-}
-struct SwitchRow: View {
-    @ObservedObject var core = Core.shared
-    let label: String
-    let which: Switch
-    init(_ label: String, _ which: Switch) { (self.label, self.which) = (label, which) }
-    var body: some View {
-        Toggle(isOn: Binding(get: { core.isOn(which) }, set: { _ in core.flip(which) })) {
-            HStack { Text(label); Spacer() }
-        }
-        .toggleStyle(.switch).frame(maxWidth: .infinity).frame(height: 34)
-    }
-}
-struct Pair<A: View, B: View>: View {
-    @ViewBuilder let content: () -> TupleView<(A, B)>
-    var body: some View { HStack(alignment: .top, spacing: 13) { content() } }
-}
-struct WideButton: View {
-    let title: String
-    var fill = Color.box
+/// A button with a visible background.
+struct Soft: ButtonStyle {
+    var fill = Color.card
     var ink = Color.ink
-    var edge = Color.edge
-    let action: () -> Void
+    var wide = false
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.lineLimit(1).padding(.horizontal, 13).frame(maxWidth: wide ? .infinity : nil).frame(height: 34)
+            .foregroundStyle(ink).background(fill, in: RoundedRectangle(cornerRadius: 8))
+            .opacity(c.isPressed ? 0.7 : 1).contentShape(Rectangle())
+    }
+}
+/// Bubbles are light in both themes, which sets them apart.
+enum Paper {
+    static let back = Color(rgb: 0xF6F6F6), box = Color(rgb: 0xE6E6E6), ink = Color(rgb: 0x161616), dim = Color(rgb: 0x595959)
+    static let button = Soft(fill: box, ink: ink, wide: true)
+}
+struct PaperField: View {
+    @ObservedObject var core = Core.shared
+    let hint: String
+    let field: Field
+    @FocusState private var focus: Bool
+    init(_ hint: String, _ field: Field) { (self.hint, self.field) = (hint, field) }
     var body: some View {
-        Button(action: action) {
-            Text(title).foregroundStyle(ink).frame(maxWidth: .infinity).frame(height: 34).modifier(Box(fill: fill, edge: edge))
-        }
-        .buttonStyle(.plain)
+        TextField(hint, text: Binding(get: { core.field(field) }, set: { core.set(field, $0) }))
+            .textFieldStyle(.plain).focused($focus).padding(.horizontal, 11).frame(height: 34)
+            .background(.white, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focus ? Paper.ink : Color(rgb: 0x8A8A8A), lineWidth: focus ? 1.6 : 1))
+            .onSubmit { core.apply() }
     }
 }
 
-// MARK: Pages
+// MARK: The profile
 
-struct Tabs: View {
+struct ProfilePage: View {
     @ObservedObject var core = Core.shared
     @ObservedObject var updates = Updates.shared
-    let accent: Color
-    let names: [(Page, String)] = [(.text, "Text"), (.images, "Images and buttons"), (.timer, "Timer"), (.rules, "When to show")]
 
-    var version: String {
-        switch updates.state {
-        case .current: return "Version \(core.options.version), up to date"
-        case .failed: return "Version \(core.options.version), couldn't check for updates"
-        default: return "Version \(core.options.version)"
+    var buttons: [String] { core.s.view.buttons }
+    /// Height, in the window, of what the bubble points at.
+    func target(_ b: Bubble) -> CGFloat {
+        switch b {
+        case .verb: return 194
+        case .big: return 270
+        case .small: return 312
+        case .line(let n): return 228 + CGFloat(n) * 27
+        case .timer: return 310
+        case .buttons: return 363
+        case .more: return 572
         }
     }
     var body: some View {
-        if core.page == .settings {
+        ZStack(alignment: .topLeading) {
+            Color.page.contentShape(Rectangle()).onTapGesture { core.open(nil) }
+            ProfileCard().frame(width: cardWidth, height: 513).offset(x: 34, y: 21)
+            footer.frame(width: cardWidth, height: 34).offset(x: 34, y: 555)
             HStack {
-                Text("Settings").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Text(version).font(.system(size: 11)).foregroundStyle(Color.dim)
+                Button { core.open(nil); core.settings = true } label: { Label(t("Settings"), systemImage: "slider.horizontal.3") }.buttonStyle(Soft())
             }
-            .frame(width: formWidth, height: 34)
-        } else {
-            HStack(spacing: 21) {
-                ForEach(names, id: \.0) { page, name in
-                    let on = core.page == page
-                    Button { core.page = page } label: {
-                        Text(name).fontWeight(on ? .semibold : .regular).foregroundStyle(on ? Color.ink : Color.dim)
-                            .frame(height: 34)
-                            .overlay(alignment: .bottom) { if on { Capsule().fill(accent).frame(height: 3) } }
-                            .contentShape(Rectangle())
+            .padding(.top, 21).padding(.trailing, 21)
+            if let b = core.bubble {
+                BubbleView(kind: b, target: target(b)).offset(x: 421, y: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(t("Click anything on your card to change it.")).font(.system(size: 21, weight: .semibold))
+                    Text(t("Your friends see it right away.")).foregroundStyle(Color.dim)
+                    Spacer()
+                    if let l = updates.label {
+                        Button(l) { updates.install() }.buttonStyle(Soft(fill: .ink, ink: .page, wide: true))
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Spacer(minLength: 0)
-            }
-            .frame(width: formWidth)
-        }
-    }
-}
-
-struct PageView: View {
-    @ObservedObject var core = Core.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            switch core.page {
-            case .text: text
-            case .images: images
-            case .timer: timer
-            case .rules: rules
-            case .settings: settings
+                .frame(width: 250, height: 356, alignment: .leading).offset(x: 445, y: 233)
             }
         }
     }
-
-    @ViewBuilder var text: some View {
-        Pair { FieldRow("Profile name", .title, "Only you see this"); FieldRow("Discord Application ID", .appId, "Numbers only") }
-        Pair {
-            ChoiceRow(label: "Activity type", choice: .type, items: core.options.types)
-            ChoiceRow(label: "Member list shows", choice: .display, items: core.options.displays)
+    var footer: some View {
+        HStack(spacing: 8) {
+            Circle().fill([Color.edge, Accent.now.fill, .wait, .bad][core.s.tone]).frame(width: 8, height: 8)
+            Text(core.s.status).font(.system(size: 11)).lineLimit(2)
+            Spacer(minLength: 5)
+            Button(t("More options")) { core.open(core.bubble == .more ? nil : .more) }.buttonStyle(Soft())
+            let showing = core.s.on && core.s.active
+            Button(showing ? t("Hide") : t("Show")) { if showing { core.act("on", 0) } else { core.act("saveshow") } }
+                .buttonStyle(Soft(fill: showing ? .card : .ink, ink: showing ? .ink : .page))
         }
-        FieldRow("Activity name", .name, "Blank uses your application's name")
-        Pair { FieldRow("Details", .details, "First line"); FieldRow("Details link", .detailsUrl, "Optional web link") }
-        Pair { FieldRow("State", .state, "Second line"); FieldRow("State link", .stateUrl, "Optional web link") }
-        Pair { FieldRow("Party size", .partySize, "e.g. 2"); FieldRow("Party limit", .partyMax, "e.g. 5") }
-        HStack(spacing: 13) {
-            InsertMenu(allowed: [.name, .details, .detailsUrl, .state, .stateUrl, .partySize, .partyMax], fallback: .details)
-            WideButton(title: "Get an Application ID") { NSWorkspace.shared.open(URL(string: "https://discord.com/developers/applications")!) }
-        }
-    }
-    @ViewBuilder var images: some View {
-        FieldRow("Large image", .largeKey, "Uploaded image name, or a web link")
-        Pair { FieldRow("Text on hover", .largeText, "Optional"); FieldRow("Link when clicked", .largeUrl, "Optional web link") }
-        FieldRow("Small image", .smallKey, "Uploaded image name, or a web link")
-        Pair { FieldRow("Text on hover", .smallText, "Optional"); FieldRow("Link when clicked", .smallUrl, "Optional web link") }
-        Pair { FieldRow("Button 1 text", .b1Text, "Up to 31 characters"); FieldRow("Button 1 link", .b1Url, "Web link") }
-        Pair { FieldRow("Button 2 text", .b2Text, "Up to 31 characters"); FieldRow("Button 2 link", .b2Url, "Web link") }
-        HStack(spacing: 13) {
-            InsertMenu(allowed: [.largeKey, .largeText, .largeUrl, .smallKey, .smallText, .smallUrl, .b1Text, .b1Url, .b2Text, .b2Url], fallback: .largeText)
-            note("Images are uploaded in your Discord application, under Art Assets.")
-        }
-    }
-    @ViewBuilder var timer: some View {
-        ChoiceRow(label: "Timer", choice: .time, items: core.options.times)
-        switch core.s.choices[Choice.time.rawValue] {
-        case 5:
-            Pair { FieldRow("Start", .start, "2026-12-31 18:30"); FieldRow("End", .end, "2026-12-31 23:59") }
-            note("Your local time. Either one can be left blank.")
-        case 6, 7:
-            HStack(spacing: 13) { FieldRow("Minutes", .minutes, "e.g. 25"); Color.clear.frame(height: 1).frame(maxWidth: .infinity) }
-            note("Discord shows a progress bar for Listening and Watching.")
-        default: EmptyView()
-        }
-    }
-    @ViewBuilder var rules: some View {
-        FieldRow("While one of these apps is running", .programs, "e.g. Blender, Xcode")
-        Pair { FieldRow("At these hours", .hours, "e.g. 09:00-17:00"); FieldRow("On these days", .days, "e.g. Mon-Fri") }
-        note("Shows this profile by itself when everything filled in here is true. If several match, the highest in the list wins.")
-    }
-    @ViewBuilder var settings: some View {
-        Pair {
-            SettingRow(label: "Theme", setting: .theme, items: ["Same as macOS"] + core.options.themes.dropFirst())
-            SettingRow(label: "Accent colour", setting: .accent, items: core.options.accents)
-        }
-        Pair {
-            SettingRow(label: "Discord app to use", setting: .pipe, items: core.options.pipes)
-            GlobalRow(label: "Hide when away (minutes)", global: .idleMinutes, hint: "Blank means never")
-        }
-        Pair {
-            GlobalRow(label: "Shortcut: status on / off", global: .hotkeyToggle, hint: "e.g. Cmd+Option+H")
-            GlobalRow(label: "Shortcut: next profile", global: .hotkeyNext, hint: "e.g. Cmd+Option+N")
-        }
-        HStack(spacing: 13) {
-            GlobalRow(label: "Refresh live text (seconds)", global: .refreshSeconds, hint: "30")
-            Color.clear.frame(height: 1).frame(maxWidth: .infinity)
-        }
-        VStack(spacing: 5) {
-            HStack(spacing: 13) { SwitchRow("Open at login", .startup); SwitchRow("Start in the menu bar", .startHidden) }
-            HStack(spacing: 13) { SwitchRow("Show status on launch", .showOnLaunch); SwitchRow("Run in the background", .closeToTray) }
-            HStack(spacing: 13) { SwitchRow("Keep window on top", .topMost); SwitchRow("Check for updates", .updates) }
-        }
-    }
-    func note(_ s: String) -> some View {
-        Text(s).font(.system(size: 11)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Adds live text to the end of the last text box used on this page.
-struct InsertMenu: View {
+struct ProfileCard: View {
     @ObservedObject var core = Core.shared
-    let allowed: [Field]
-    let fallback: Field
+    @ObservedObject var pictures = Pictures.shared
     var body: some View {
-        Menu {
-            ForEach(core.options.tokens.indices, id: \.self) { i in
-                Button("\(core.options.tokenHelp[i])   \(core.options.tokens[i])") {
-                    let f = allowed.contains(core.lastField) ? core.lastField : fallback
-                    core.set(f, core.field(f) + core.options.tokens[i])
+        let s = core.s
+        VStack(alignment: .leading, spacing: 0) {
+            // Discord doesn't tell apps about the real banner, so this is a soft blur of the profile picture.
+            ZStack {
+                Color.hover
+                if case .ready(let i) = pictures.find("", s.avatar) {
+                    Image(nsImage: i).resizable().scaledToFill().frame(width: cardWidth, height: 89).blur(radius: 34).opacity(0.7)
                 }
             }
-        } label: {
-            Text("Insert live text").frame(maxWidth: .infinity).frame(height: 34).modifier(Box())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-    }
-}
-
-// MARK: Preview and footer
-
-struct Preview: View {
-    @ObservedObject var core = Core.shared
-    @ObservedObject var updates = Updates.shared
-    let accent: Color
-
-    func clock(_ ms: Int) -> String {
-        let s = max(0, ms) / 1000
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
-    func short(_ key: String) -> String {
-        String((key.split(separator: "/").last ?? "").prefix { $0 != "?" })
-    }
-    var body: some View {
-        let v = core.s.view
-        let name = v.name.isEmpty ? "Your application's name" : v.name
-        VStack(alignment: .leading, spacing: 21) {
-            Text("Preview").fontWeight(.semibold).frame(height: 34)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(v.kind == 0 ? "Playing" : "\(core.options.types[v.kind]) \(name)").font(.system(size: 11)).foregroundStyle(Color.dim).lineLimit(1)
-                HStack(alignment: .top, spacing: 13) {
-                    Text(v.large.isEmpty ? "Image" : short(v.large)).font(.system(size: 10)).foregroundStyle(Color.dim).lineLimit(1)
-                        .padding(3).frame(width: 55, height: 55).background(Color.hover, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(alignment: .bottomTrailing) {
-                            if !v.small.isEmpty && !v.large.isEmpty {
-                                Circle().fill(accent).frame(width: 16, height: 16).padding(3).background(Color.box, in: Circle()).offset(x: 5, y: 5)
-                            }
-                        }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(name).fontWeight(.semibold).lineLimit(1)
-                        if !v.details.isEmpty { Text(v.details).lineLimit(1) }
-                        if !v.state.isEmpty { Text(v.party.isEmpty ? v.state : "\(v.state) \(v.party)").lineLimit(1) }
-                        time(v)
+            .frame(width: cardWidth, height: 89).clipped()
+            HStack(alignment: .top, spacing: 21) {
+                ZStack {
+                    Circle().fill(Color.card)
+                    if case .ready(let i) = pictures.find("", s.avatar) {
+                        Image(nsImage: i).resizable().scaledToFill()
+                    } else {
+                        Text(s.user.isEmpty ? "?" : s.user.prefix(1).uppercased()).font(.system(size: 21, weight: .semibold))
                     }
-                    Spacer(minLength: 0)
                 }
-                ForEach(v.buttons.indices, id: \.self) { i in
-                    Text(v.buttons[i]).lineLimit(1).frame(maxWidth: .infinity).frame(height: 34)
-                        .background(Color.hover, in: RoundedRectangle(cornerRadius: 5))
+                .frame(width: 76, height: 76).clipShape(Circle()).padding(5).background(Color.panel, in: Circle()).offset(y: -39)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.user.isEmpty ? t("Your profile") : s.user).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    Text(s.user.isEmpty ? t("Open Discord to see it here") : s.username).font(.system(size: 11)).foregroundStyle(Color.dim).lineLimit(1)
                 }
+                .padding(.top, 8)
             }
-            .padding(13)
-            .background(Color.box, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.edge))
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(v.warnings, id: \.self) { w in
-                    HStack(alignment: .top, spacing: 8) {
+            .padding(.leading, 16).frame(height: 63, alignment: .top)
+            VStack(alignment: .leading, spacing: 13) {
+                Activity()
+                ForEach(s.problems, id: \.self) { w in
+                    HStack(alignment: .top, spacing: 10) {
                         Capsule().fill(Color.wait).frame(width: 3)
                         Text(w).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(.horizontal, 13)
             Spacer(minLength: 0)
-            if let l = updates.label {
-                WideButton(title: l, fill: accent, ink: .white, edge: .clear) { updates.install() }
+        }
+        .background(Color.panel).clipShape(RoundedRectangle(cornerRadius: 13))
+    }
+}
+
+/// The activity card. Everything on it can be clicked.
+struct Activity: View {
+    @ObservedObject var core = Core.shared
+    @FocusState private var line: Int?
+
+    func lit(_ b: Bubble) -> Color { core.bubble == b ? .hover : .clear }
+    var body: some View {
+        let v = core.s.view
+        VStack(alignment: .leading, spacing: 8) {
+            Button { core.open(.verb) } label: {
+                Text(t(core.options.types[v.kind]) + (v.kind == 0 ? "" : " " + (v.name.isEmpty ? "..." : v.name))).fontWeight(.semibold).lineLimit(1)
+                    .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 26)
+                    .background(lit(.verb), in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
             }
+            .buttonStyle(.plain).padding(.horizontal, -5)
+            HStack(alignment: .top, spacing: 8) {
+                ZStack(alignment: .bottomTrailing) {
+                    Button { core.open(.big) } label: {
+                        Picture(app: core.s.app, key: core.field(.largeKey)).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(core.bubble == .big ? Color.ink : .clear, lineWidth: 3)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(t("Picture"))
+                    Button { core.open(.small) } label: {
+                        Picture(app: core.s.app, key: core.field(.smallKey)).frame(width: 34, height: 34).clipShape(Circle())
+                            .padding(4).background(core.bubble == .small ? Color.ink : .card, in: Circle()).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).offset(x: 8, y: 8).accessibilityLabel(t("Small picture"))
+                }
+                .padding(.trailing, 5)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(0..<3, id: \.self) { i in edit(i) }
+                    Button { core.open(.timer) } label: {
+                        TimerLine().padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 27)
+                            .background(lit(.timer), in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            VStack(spacing: 8) {
+                if v.buttons.isEmpty {
+                    Button(t("+ add a button")) { core.open(.buttons) }.buttonStyle(Soft(fill: .hover, ink: .dim, wide: true))
+                }
+                ForEach(v.buttons.indices, id: \.self) { i in
+                    Button(v.buttons[i]) { core.open(.buttons) }.buttonStyle(Soft(fill: .hover, wide: true))
+                }
+            }
+            .padding(.top, 13)
+        }
+        .padding(13).padding(.top, -5)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 8))
+        .onChange(of: line) { if let n = $0 { core.open(.line(n)) } }
+        .onChange(of: core.bubble) { b in
+            if case .line(let n)? = b { line = n } else { line = nil }
         }
     }
-    @ViewBuilder func time(_ v: Card) -> some View {
+    /// A line of the card. Live text shows its value until it is being edited.
+    @ViewBuilder func edit(_ i: Int) -> some View {
+        let f = Field(rawValue: core.s.lines[i])!
+        let v = core.s.view
+        let shown = f == .name ? v.name : f == .details ? v.details : f == .state ? v.state + (v.state.isEmpty || v.party.isEmpty ? "" : " " + v.party) : v.largeText
+        let raw = core.field(f)
+        let live = core.bubble != .line(i) && !raw.isEmpty && !shown.isEmpty && shown != raw
+        ZStack(alignment: .leading) {
+            TextField([t("+ first line"), t("+ second line"), t("+ third line")][i], text: Binding(get: { raw }, set: { core.set(f, $0) }))
+                .textFieldStyle(.plain).focused($line, equals: i).opacity(live ? 0 : 1)
+                .onSubmit { core.open(nil) }
+            if live { Text(shown).lineLimit(1).allowsHitTesting(false) }
+        }
+        .fontWeight(i == 0 ? .semibold : .regular)
+        .padding(.horizontal, 5).frame(height: 27)
+        .background(lit(.line(i)), in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle()).onTapGesture { line = i }
+    }
+}
+
+/// The timer line of the card, as Discord shows it.
+struct TimerLine: View {
+    @ObservedObject var core = Core.shared
+    func clock(_ ms: Int) -> String {
+        let s = max(0, ms) / 1000
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    var body: some View {
+        let v = core.s.view
         if v.start > 0 && v.end > 0 && (v.kind == 1 || v.kind == 2) {
             let len = max(1, v.end - v.start), done = min(max(0, v.now - v.start), len)
-            Text("\(clock(done)) / \(clock(len))").font(.system(size: 11)).foregroundStyle(Color.dim)
-            Bar(value: Double(done) / Double(len), accent: accent)
+            HStack(spacing: 8) {
+                Text(clock(done))
+                Bar(value: Double(done) / Double(len))
+                Text(clock(len))
+            }
+            .font(.system(size: 11)).foregroundStyle(Color.dim)
         } else if v.end > 0 {
-            Text("\(clock(v.end - v.now)) left").font(.system(size: 11)).foregroundStyle(Color.dim)
+            Text(t("{0} left", clock(v.end - v.now))).foregroundStyle(Accent.now.ink)
         } else if v.start > 0 {
-            Text("\(clock(v.now - v.start)) elapsed").font(.system(size: 11)).foregroundStyle(Color.dim)
+            Text((v.kind == 1 ? "♫ " : "") + clock(v.now - v.start)).foregroundStyle(Accent.now.ink)
+        } else {
+            Text(t("+ timer")).foregroundStyle(Color.dim)
         }
     }
 }
 
-struct Footer: View {
+// MARK: Bubbles
+
+struct BubbleView: View {
     @ObservedObject var core = Core.shared
-    let accent: Color
+    let kind: Bubble
+    let target: CGFloat
+    @State private var height: CGFloat = 300
+
+    var title: String {
+        switch kind {
+        case .verb: return t("What are you doing?")
+        case .big: return t("Pick a picture")
+        case .small: return t("Pick a small picture")
+        case .line: return t("Type on your card")
+        case .timer: return t("Timer")
+        case .buttons: return t("Buttons")
+        case .more: return t("More options")
+        }
+    }
     var body: some View {
-        HStack(spacing: 13) {
-            Circle().fill(core.hint.isEmpty ? [Color.dim, .good, .wait, .bad][core.s.tone] : Color.dim).frame(width: 10, height: 10)
-            Text(core.hint.isEmpty ? core.s.status : core.hint).lineLimit(2)
-            Spacer(minLength: 13)
-            Toggle("Show status", isOn: Binding(get: { core.s.on }, set: { core.act("on", $0 ? 1 : 0) })).toggleStyle(.switch)
-            WideButton(title: "Save and Show", fill: accent, ink: .white, edge: .clear) { core.act("saveshow") }.frame(width: 144)
+        let top = max(63, min(target - 97, 597 - height))
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(Paper.back).frame(width: 15, height: 15).rotationEffect(.degrees(45)).offset(x: 5, y: target - 7.5)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(title).font(.system(size: 16, weight: .semibold))
+                    Spacer()
+                    Button { core.open(nil) } label: { Image(systemName: "xmark").frame(width: 34, height: 34).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).padding(.trailing, -8).accessibilityLabel(t("Close"))
+                }
+                .frame(height: 34)
+                content
+            }
+            .padding(.horizontal, 13).padding(.top, 11).padding(.bottom, 13).frame(width: bubbleWidth)
+            .background(Paper.back, in: RoundedRectangle(cornerRadius: 13))
+            .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { height = $0 } })
+            .offset(x: 11, y: top)
+        }
+        .foregroundStyle(Paper.ink)
+        .environment(\.colorScheme, .light)
+        .frame(width: 310, height: 610, alignment: .topLeading)
+    }
+    @ViewBuilder var content: some View {
+        switch kind {
+        case .verb: VerbBubble()
+        case .big: PictureBubble(big: true).id(true)
+        case .small: PictureBubble(big: false).id(false)
+        case .line(let n): LineBubble(n: n)
+        case .timer: TimerBubble()
+        case .buttons: ButtonsBubble()
+        case .more: MoreBubble()
+        }
+    }
+}
+struct ChoiceButton: View {
+    let text: String
+    let on: Bool
+    var height: CGFloat = 34
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(text).lineLimit(1).padding(.horizontal, 13).frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
+                .foregroundStyle(on ? Paper.back : Paper.ink).background(on ? Paper.ink : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+struct VerbBubble: View {
+    @ObservedObject var core = Core.shared
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(core.options.types.indices, id: \.self) { i in
+                ChoiceButton(text: t(core.options.types[i]), on: core.s.choices[Choice.type.rawValue] == i) { core.set(.type, i) }
+            }
+        }
+        if core.s.choices[Choice.type.rawValue] != 0 { PaperField(t("anything"), .name) }
+    }
+}
+struct PictureBubble: View {
+    @ObservedObject var core = Core.shared
+    @ObservedObject var pictures = Pictures.shared
+    let big: Bool
+    @State private var page = 0
+    var body: some View {
+        let key: Field = big ? .largeKey : .smallKey
+        // Pictures used before, then those uploaded to the Discord application.
+        let all = core.s.images.filter { $0.contains("://") } + pictures.uploaded(core.s.app).map(\.name)
+        let pages = max(1, (all.count + 8) / 9)
+        let here = Array(all.dropFirst(min(page, pages - 1) * 9).prefix(9))
+        if here.isEmpty {
+            Text(t("The pictures you use will show up here.")).font(.system(size: 11)).foregroundStyle(Paper.dim).fixedSize(horizontal: false, vertical: true)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(82), spacing: 9), count: 3), spacing: 9) {
+                ForEach(here, id: \.self) { k in
+                    Button { core.set(key, k); core.apply() } label: {
+                        Picture(app: core.s.app, key: k).frame(width: 82, height: 82).clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(core.field(key) == k ? Paper.ink : .clear, lineWidth: 3)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(k)
+                }
+            }
+            if pages > 1 {
+                HStack {
+                    Button(t("Previous")) { page = (page + pages - 1) % pages }.buttonStyle(Paper.button)
+                    Button(t("Next")) { page = (page + 1) % pages }.buttonStyle(Paper.button)
+                }
+            }
+        }
+        PaperField(t("Paste an image or GIF link"), key)
+        if !core.field(key).isEmpty {
+            if !big || !core.s.lines.contains(Field.largeText.rawValue) { PaperField(t("Text on hover"), big ? .largeText : .smallText) }
+            HStack(spacing: 8) {
+                PaperField(t("Link when clicked"), big ? .largeUrl : .smallUrl)
+                Button(t("Remove")) { core.set(key, ""); core.apply() }.buttonStyle(Soft(fill: Paper.box, ink: Paper.ink))
+            }
+        }
+    }
+}
+struct LineBubble: View {
+    @ObservedObject var core = Core.shared
+    let n: Int
+    let symbols = ["♡", "✧", "☆", "♪", "☾", "✿", "⸝⸝", "ツ", "∞", "→", "<3", ":3"]
+    /// Types at the cursor of the line being edited, or at its end.
+    func type(_ s: String) {
+        if let e = NSApp.keyWindow?.firstResponder as? NSTextView {
+            e.insertText(s, replacementRange: e.selectedRange())
+        } else if let f = Field(rawValue: core.s.lines[n]) {
+            core.set(f, core.field(f) + s)
+        }
+    }
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(39), spacing: 6), count: 6), spacing: 5) {
+            ForEach(symbols, id: \.self) { s in
+                Button { type(s) } label: {
+                    Text(s).frame(width: 39, height: 38).background(Paper.box, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).focusable(false)
+            }
+        }
+        Menu {
+            ForEach(core.options.tokens.indices, id: \.self) { i in
+                Button("\(t(core.options.tokenHelp[i]))   \(core.options.tokens[i])") { type(core.options.tokens[i]) }
+            }
+        } label: { Text(t("Insert live text")) }
+        .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
+        if core.s.lines[n] == Field.details.rawValue { PaperField(t("Link when clicked"), .detailsUrl) }
+        if core.s.lines[n] == Field.state.rawValue { PaperField(t("Link when clicked"), .stateUrl) }
+    }
+}
+struct TimerBubble: View {
+    @ObservedObject var core = Core.shared
+    func pick(_ k: Int) {
+        if k == 5 && core.field(.start).isEmpty && core.field(.end).isEmpty { core.set(.start, Stamp.date.string(from: Date())) }
+        if (k == 6 || k == 7) && core.field(.minutes).isEmpty { core.set(.minutes, "60") }
+        if k == 8 && core.field(.elapsed).isEmpty { core.set(.elapsed, "99:59:59") }
+        core.set(.time, k)
+    }
+    var body: some View {
+        let now = core.s.choices[Choice.time.rawValue]
+        VStack(spacing: 2) {
+            ForEach(core.options.timeOrder, id: \.self) { k in ChoiceButton(text: t(core.options.times[k]), on: now == k, height: 30) { pick(k) } }
+        }
+        switch now {
+        case 5:
+            DateRow(label: t("Start"), field: .start)
+            DateRow(label: t("End"), field: .end)
+        case 6, 7:
+            HStack(spacing: 3) {
+                PaperField(t("Minutes"), .minutes)
+                ForEach([5, 25, 60, 90], id: \.self) { m in
+                    Button("\(m)") { core.set(.minutes, "\(m)"); core.apply() }.buttonStyle(Soft(fill: Paper.box, ink: Paper.ink)).fixedSize()
+                }
+            }
+        case 8:
+            Text(t("Hours : minutes : seconds")).font(.system(size: 11)).foregroundStyle(Paper.dim)
+            PaperField("627:17:36", .elapsed)
+        default: EmptyView()
+        }
+    }
+}
+enum Stamp {
+    static func format(_ f: String) -> DateFormatter {
+        let d = DateFormatter()
+        d.locale = Locale(identifier: "en_US_POSIX")
+        d.calendar = Calendar(identifier: .gregorian)
+        d.dateFormat = f
+        return d
+    }
+    static let date = format("yyyy-MM-dd HH:mm"), time = format("HH:mm")
+}
+struct DateRow: View {
+    @ObservedObject var core = Core.shared
+    let label: String
+    let field: Field
+    var body: some View {
+        HStack {
+            Toggle(label, isOn: Binding(get: { !core.field(field).isEmpty }, set: { core.set(field, $0 ? Stamp.date.string(from: Date()) : ""); core.apply() })).toggleStyle(.checkbox)
+            Spacer()
+            if !core.field(field).isEmpty {
+                DatePicker("", selection: Binding(get: { Stamp.date.date(from: core.field(field)) ?? Date() }, set: { core.set(field, Stamp.date.string(from: $0)) }), displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+            }
+        }
+        .frame(height: 34)
+    }
+}
+struct ButtonsBubble: View {
+    @ObservedObject var core = Core.shared
+    var body: some View {
+        PaperField(t("Button text"), .b1Text)
+        PaperField("https://", .b1Url)
+        if !core.field(.b1Text).isEmpty || !core.field(.b2Text).isEmpty {
+            PaperField(t("Button text"), .b2Text).padding(.top, 5)
+            PaperField("https://", .b2Url)
+        }
+        Text(t("Discord hides your own buttons from you. Your friends do see them.")).font(.system(size: 11)).foregroundStyle(Paper.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}
+struct MoreBubble: View {
+    @ObservedObject var core = Core.shared
+    let week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    /// Which days the rule covers; the core understands "Mon, Tue" and "Mon-Fri".
+    var days: Set<Int> {
+        let text = core.field(.days)
+        if text.trimmingCharacters(in: .whitespaces).isEmpty { return Set(0..<7) }
+        let find = { (s: Substring) in week.firstIndex(of: String(s.trimmingCharacters(in: .whitespaces).prefix(3)).capitalized) }
+        var out = Set<Int>()
+        for part in text.split(separator: ",") {
+            let ends = part.split(separator: "-").compactMap(find)
+            guard let a = ends.first, let b = ends.last else { continue }
+            var i = a
+            while true {
+                out.insert(i)
+                if i == b { break }
+                i = (i + 1) % 7
+            }
+        }
+        return out
+    }
+    func flip(_ d: Int) {
+        let on = days.symmetricDifference([d])
+        core.set(.days, on.count == 7 ? "" : on.sorted().map { week[$0] }.joined(separator: ", "))
+        core.apply()
+    }
+    var programs: [String] { core.field(.programs).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+    func flip(app name: String) {
+        core.set(.programs, (programs.contains(name) ? programs.filter { $0 != name } : programs + [name]).joined(separator: ", "))
+        core.apply()
+    }
+    func browse() {
+        let p = NSOpenPanel()
+        p.directoryURL = URL(fileURLWithPath: "/Applications")
+        p.allowedContentTypes = [.application]
+        if p.runModal() == .OK, let u = p.url { flip(app: u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ",", with: "")) }
+    }
+    var body: some View {
+        Text(t("Show it by itself")).fontWeight(.semibold)
+        line(t("With this app")) {
+            Menu {
+                let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName).filter { !$0.contains(",") }
+                ForEach(Array(Set(open + programs)).sorted(), id: \.self) { a in
+                    Toggle(a, isOn: Binding(get: { programs.contains(a) }, set: { _ in flip(app: a) }))
+                }
+                Divider()
+                Button(t("Another app...")) { browse() }
+                Button(t("None")) { core.set(.programs, ""); core.apply() }
+            } label: { Text(programs.isEmpty ? t("Choose") : core.field(.programs)) }
+            .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
+        }
+        line(t("Between")) {
+            let ends = core.field(.hours).split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) }
+            if core.field(.hours).isEmpty {
+                Button(t("Any time")) { core.set(.hours, "09:00-17:00"); core.apply() }.buttonStyle(Paper.button)
+            } else {
+                if ends.count == 2, let a = Stamp.time.date(from: ends[0]), let b = Stamp.time.date(from: ends[1]) {
+                    time(a) { core.set(.hours, Stamp.time.string(from: $0) + "-" + ends[1]) }
+                    time(b) { core.set(.hours, ends[0] + "-" + Stamp.time.string(from: $0)) }
+                } else {
+                    PaperField("09:00-17:00", .hours)
+                }
+                Button { core.set(.hours, ""); core.apply() } label: { Image(systemName: "xmark").frame(width: 21, height: 34).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel(t("Any time"))
+            }
+        }
+        HStack(spacing: 4) {
+            ForEach(0..<7, id: \.self) { d in
+                let on = days.contains(d)
+                Button { flip(d) } label: {
+                    Text(t(week[d]).prefix(1).uppercased()).frame(width: 34, height: 34)
+                        .foregroundStyle(on ? Paper.back : Paper.ink).background(on ? Paper.ink : Paper.box, in: Circle()).contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(t(week[d])).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        Rectangle().fill(Color(rgb: 0xD8D8D8)).frame(height: 1).padding(.vertical, 3)
+        line(t("Under your name")) {
+            Menu {
+                ForEach(core.options.displays.indices, id: \.self) { i in Button(t(core.options.displays[i])) { core.set(.display, i) } }
+            } label: { Text(t(core.options.displays[core.s.choices[Choice.display.rawValue]])) }
+            .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
+        }
+        line(t("Group size")) {
+            PaperField("2", .partySize)
+            Text("/")
+            PaperField("5", .partyMax)
+        }
+        line(t("Name in the list")) { PaperField(t("Automatic"), .title) }
+        line(t("Discord app ID")) { PaperField(t("Built in"), .appId) }
+        HStack(spacing: 8) {
+            Button(t("Duplicate")) { core.act("duplicate") }.buttonStyle(Paper.button)
+            Button(t("Delete")) { core.deleteSelected() }.buttonStyle(Paper.button)
+        }
+    }
+    func line<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 5) {
+            Text(label).lineLimit(1).frame(width: 118, alignment: .leading)
+            content()
+        }
+        .frame(height: 34)
+    }
+    func time(_ d: Date, _ set: @escaping (Date) -> Void) -> some View {
+        DatePicker("", selection: Binding(get: { d }, set: set), displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+    }
+}
+
+// MARK: Settings
+
+struct SettingsPage: View {
+    @ObservedObject var core = Core.shared
+    @ObservedObject var updates = Updates.shared
+    @State private var recording: Global?
+    @State private var monitor: Any?
+
+    var version: String {
+        switch updates.state {
+        case .current: return t("Version {0}, up to date", core.options.version)
+        case .failed: return t("Version {0}, couldn't check for updates", core.options.version)
+        default: return t("Version {0}", core.options.version)
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text(t("Settings")).font(.system(size: 21, weight: .semibold))
+                Spacer()
+                Button(t("Done")) { core.settings = false }.buttonStyle(Soft())
+            }
+            .frame(height: 34)
+            HStack(alignment: .top, spacing: 13) {
+                VStack(spacing: 13) {
+                    group(t("Starting up")) {
+                        toggle(t("Start with the computer"), .startup)
+                        toggle(t("Open in the background"), .startHidden)
+                        toggle(t("Go live right away"), .showOnLaunch)
+                        toggle(t("Keep running when closed"), .closeToTray)
+                        toggle(t("Check for updates"), .updates)
+                    }
+                    group(t("Shortcuts")) {
+                        shortcut(t("Hide or show my status"), .hotkeyToggle)
+                        shortcut(t("Next status"), .hotkeyNext)
+                    }
+                    group(t("Backup")) {
+                        value(t("Import statuses")) { Button(t("Choose a file")) { core.importDialog() }.buttonStyle(Small()) }
+                        value(t("Settings folder")) { Button(t("Open")) { core.send("save"); NSWorkspace.shared.open(core.settingsFolder) }.buttonStyle(Small()) }
+                    }
+                }
+                VStack(spacing: 13) {
+                    group(t("Look")) {
+                        pick(t("Theme"), .theme, core.options.themes.map { t($0) })
+                        pick(t("Accent colour"), .accent, core.options.accents.map { t($0) })
+                        pick(t("Language"), .language, [t("Automatic")] + core.options.languages)
+                        toggle(t("Always on top"), .topMost)
+                    }
+                    group("Discord") {
+                        pick(t("Which Discord"), .pipe, core.options.pipes.map { t($0) })
+                        number(t("Hide when I'm away"), .idleMinutes, [0, 5, 10, 15, 30, 60, 120]) { $0 == 0 ? t("Never") : t("After {0} min", "\($0)") }
+                        number(t("Refresh live text"), .refreshSeconds, [15, 30, 60, 120, 300]) { t("Every {0} s", "\($0)") }
+                        toggle(t("Load pictures"), .pictures)
+                        toggle(t("Switch in random order"), .shuffle)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text(version).font(.system(size: 11)).foregroundStyle(Color.dim)
+                Spacer()
+                if let l = updates.label { Button(l) { updates.install() }.buttonStyle(Soft(fill: .ink, ink: .page)) }
+            }
+            .frame(height: 34)
+        }
+        .padding(.horizontal, 21).padding(.top, 21).padding(.bottom, 13)
+        .onDisappear { stop() }
+    }
+    struct Small: ButtonStyle {
+        func makeBody(configuration c: Configuration) -> some View {
+            c.label.lineLimit(1).padding(.horizontal, 8).frame(height: 28).background(c.isPressed ? Color.hover : .card, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+        }
+    }
+    func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.dim).frame(height: 21)
+            content()
+        }
+        .padding(.horizontal, 13).padding(.top, 8).padding(.bottom, 5).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 13))
+    }
+    func value<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack { Text(label).lineLimit(1); Spacer(minLength: 5); content() }.frame(height: 36)
+    }
+    func toggle(_ label: String, _ x: Switch) -> some View {
+        Toggle(isOn: Binding(get: { core.isOn(x) }, set: { _ in core.flip(x) })) { HStack { Text(label).lineLimit(1); Spacer() } }.toggleStyle(.switch).frame(height: 36)
+    }
+    func menu(_ now: String, _ items: [String], _ go: @escaping (Int) -> Void) -> some View {
+        Menu { ForEach(items.indices, id: \.self) { i in Button(items[i]) { go(i) } } } label: { Text(now) }
+            .menuStyle(.button).buttonStyle(Small()).menuIndicator(.hidden).fixedSize()
+    }
+    func pick(_ label: String, _ x: Setting, _ items: [String]) -> some View {
+        value(label) { menu(items[core.s.settings[x.rawValue]], items) { core.set(x, $0) } }
+    }
+    func number(_ label: String, _ g: Global, _ steps: [Int], _ name: @escaping (Int) -> String) -> some View {
+        value(label) { menu(name(Int(core.s.globals[g.rawValue]) ?? 0), steps.map(name)) { core.set(g, steps[$0] == 0 ? "" : "\(steps[$0])") } }
+    }
+    func shortcut(_ label: String, _ g: Global) -> some View {
+        let now = core.s.globals[g.rawValue]
+        return value(label) {
+            Button(recording == g ? t("Press the keys") : now.isEmpty ? t("None") : now) { if recording == g { stop() } else { record(g) } }.buttonStyle(Small())
+        }
+    }
+    func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        (monitor, recording) = (nil, nil)
+    }
+    /// Takes the next key press as the shortcut. Escape gives up, Delete removes it. Sees only keys typed in this window.
+    func record(_ g: Global) {
+        stop()
+        recording = g
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            if e.keyCode == 53 { stop(); return nil }
+            if e.keyCode == 51 || e.keyCode == 117 { stop(); core.set(g, ""); return nil }
+            var s = ""
+            for (flag, name) in [(NSEvent.ModifierFlags.control, "Ctrl+"), (.option, "Option+"), (.shift, "Shift+"), (.command, "Cmd+")] where e.modifierFlags.contains(flag) { s += name }
+            guard let c = e.charactersIgnoringModifiers?.uppercased().unicodeScalars.first else { return nil }
+            s += (0xF704...0xF717).contains(c.value) ? "F\(c.value - 0xF703)" : String(Character(c))
+            if core.send("hotkey", 0, s) != nil { stop(); core.set(g, s) }
+            return nil
         }
     }
 }

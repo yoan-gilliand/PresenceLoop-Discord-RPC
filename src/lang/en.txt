@@ -1,0 +1,261 @@
+Good morning
+Good afternoon
+Good evening
+{0} is cut to {1} characters.
+{0} needs at least 2 characters.
+{0} isn't a valid web link.
+Links copied from a Discord chat stop working after a day. Use a picture hosted elsewhere.
+"{0}" isn't a link. Picture names only work with your own Discord app ID.
+The small picture only shows together with a big one.
+A button needs both a text and a link.
+The button text is too long and gets cut.
+The group size only shows next to the second line.
+The group size needs two numbers above 0.
+{0} should look like 2027-12-31 18:30.
+The end must be after the start.
+Set how many minutes it lasts.
+Type a time such as 627:17:36.
+Couldn't save the settings: {0}
+That Discord app ID doesn't look right. It should be 17 to 20 digits.
+Live, {0} left
+Live
+Hidden while you're away
+Waiting for Discord
+Next
+With {0}
+Click to show
+Empty status
+Press the keys
+None
+Choose a file
+Open
+Never
+After {0} min
+Every {0} s
+anything
+Previous
+The pictures you use will show up here.
+Paste an image or GIF link
+Text on hover
+Link when clicked
+Remove
+Insert live text
+Minutes
+Hours : minutes : seconds
+Button text
+Discord hides your own buttons from you. Your friends do see them.
+Show it by itself
+With this app
+Choose
+Between
+Any time
+Start
+End
+Built in
+Automatic
+Duplicate
+Delete
+Close
+Your statuses
+New status
+Auto-switch
+Less time
+Time for each
+More time
+Small picture
+Picture
+Timer
++ add a button
+More options
+Loading...
+Settings
+Version {0}, up to date
+Version {0}, couldn't check for updates
+Version {0}
+Click anything on your card to change it.
+Your friends see it right away.
+Your profile
+Open Discord to see it here
+{0} left
++ timer
+({0} of {1})
+{0} each
+This is your only status. Add another one before deleting it.
+Delete "{0}"? This can't be undone.
+Show now
+In the loop
+Rename
+Move up
+Move down
+Export...
+Couldn't save the file: {0}
+Update to {0}
+Updating...
+Restarting...
+PresenceLoop {0} is available
+Click here to open PresenceLoop, then press Update.
+Open the download page instead?
+Another app already uses {0}.
+"{0}" isn't a shortcut. Try Ctrl+Alt+H.
+Hide my status
+Show my status
+Next status
+Open PresenceLoop
+Quit
+That file isn't a PresenceLoop or CustomRP status.
+Another app...
+Windows didn't allow changing the startup entry.
+Couldn't read your settings, so PresenceLoop stopped to keep them safe.
+Windows couldn't create the window.
+Starting up
+Start with the computer
+Open in the background
+Go live right away
+Keep running when closed
+Check for updates
+Shortcuts
+Hide or show my status
+Backup
+Import statuses
+Settings folder
+Look
+Theme
+Accent colour
+Language
+Size
+Always on top
+Discord
+Which Discord
+Hide when I'm away
+Refresh live text
+Load pictures
+Switch in random order
+What are you doing?
+Pick a picture
+Pick a small picture
+Type on your card
+Buttons
+Under your name
+Group size
+Name in the list
+Discord app ID
++ first line
++ second line
++ third line
+Shows the ticked ones, one after the other.
+Your status stays until you change it.
+Done
+Hide
+Show
+Hidden
+Not showing
+Connecting to Discord
+Waiting for Discord to open
+Live on Discord
+Not the one showing
+Skipped
+Discord doesn't recognise this Application ID.
+January
+February
+March
+April
+May
+June
+July
+August
+September
+October
+November
+December
+Sunday
+Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+Time, 24-hour
+Time, 12-hour
+Date
+Day of the week
+Day of the month
+Month
+Year
+Good morning / afternoon / evening
+Processor use
+Memory use
+Battery level
+How long the PC has been on
+How long this status has been up
+Time left until a date
+Days left until a date
+Days since a date
+Random pick at each refresh
+First line
+Second line
+Picture text
+Small picture text
+First line link
+Second line link
+Picture link
+Small picture link
+Button 1 link
+Button 2 link
+Activity name
+Playing
+Listening to
+Watching
+Competing in
+No timer
+Since Discord opened
+Since PresenceLoop opened
+Since now
+My local time
+Since a date
+Countdown
+Progress bar
+Any number I want
+Same as the computer
+Dark
+Light
+1st running
+2nd running
+3rd running
+4th running
+Blue
+Teal
+Green
+Orange
+Red
+Pink
+Purple
+Grey
+Mint
+Windows' web component isn't available.
+Couldn't reach GitHub.
+The download was interrupted.
+The download is larger than expected.
+The release information is damaged.
+The download doesn't match the release, so it wasn't installed.
+Undo
+Redo
+Cut
+Copy
+Paste
+Select All
+About PresenceLoop
+Hide PresenceLoop
+Quit PresenceLoop
+Edit
+Window
+Status
+Minimize
+Cancel
+macOS didn't allow changing the login item: {0}

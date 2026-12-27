@@ -1,6 +1,6 @@
 import AppKit
 
-/// Optional updates from this project's GitHub releases. The only Mac code that uses the internet.
+/// Optional updates from this project's GitHub releases. Apart from Pictures.swift, the only Mac code that uses the internet.
 /// Nothing is downloaded or replaced until the user asks for it.
 final class Updates: ObservableObject {
     static let shared = Updates()
@@ -23,8 +23,8 @@ final class Updates: ObservableObject {
     /// Text of the update button, or nil when there is nothing to offer.
     var label: String? {
         switch state {
-        case .available(let v, _): return "Update to \(v)"
-        case .downloading: return "Updating..."
+        case .available(let v, _): return t("Update to {0}", v)
+        case .downloading: return t("Updating...")
         default: return nil
         }
     }

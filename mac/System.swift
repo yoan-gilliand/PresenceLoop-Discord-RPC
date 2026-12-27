@@ -55,7 +55,7 @@ enum LoginItem {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             return nil
         } catch {
-            return "macOS didn't allow changing the login item: \(error.localizedDescription)"
+            return t("macOS didn't allow changing the login item: {0}", error.localizedDescription)
         }
     }
 }
@@ -103,14 +103,14 @@ enum Hotkeys {
                 key = parts[1] >= 0x70 ? functionKeys.dropFirst(parts[1] - 0x70).first : keys[Character(UnicodeScalar(UInt8(parts[1])))]
             }
             guard let key else {
-                problem = "\"\(text)\" isn't a shortcut. Try Cmd+Option+H."
+                problem = t("\"{0}\" isn't a shortcut. Try Ctrl+Alt+H.", text)
                 continue
             }
             var m = 0
             for (flag, carbon) in [(1, optionKey), (2, controlKey), (4, shiftKey), (8, cmdKey)] where parts[0] & flag != 0 { m |= carbon }
             var ref: EventHotKeyRef?
             let r = RegisterEventHotKey(UInt32(key), UInt32(m), EventHotKeyID(signature: 0x504C_4F50, id: id), GetApplicationEventTarget(), 0, &ref)
-            if r == noErr, let ref { refs.append(ref) } else { problem = "Another app already uses \(text)." }
+            if r == noErr, let ref { refs.append(ref) } else { problem = t("Another app already uses {0}.", text) }
         }
         Core.shared.send("note", 0, problem)
         Core.shared.refresh()

@@ -1,4 +1,5 @@
 //! What the app knows and decides, shared by the Windows and Mac interfaces.
+use crate::lang::{tr, trf};
 use crate::live::{self, Ctx};
 use crate::model::*;
 use crate::rpc::{self, Status};
@@ -39,9 +40,16 @@ pub struct St {
     pub next_uid: u32,
     /// Newest version the user has been notified about.
     pub told: String,
-    /// Control index of the last text box used, for "Insert live text".
-    pub last_edit: usize,
+    /// While the user is changing the status that is showing, the rotation waits.
+    pub hold: bool,
 }
+
+/// The Discord application used when a profile doesn't name its own. An application ID is public,
+/// not a secret. The build can replace it: see DISCORD_APP_ID in the workflows.
+pub const BUILT_IN_APP: &str = match option_env!("DISCORD_APP_ID") {
+    Some(id) if !id.is_empty() => id,
+    _ => "1586572416941948950",
+};
 
 impl St {
     pub fn ctx(&self, uid: u32) -> Ctx {
@@ -64,7 +72,7 @@ impl St {
         self.cfg.number(G::RefreshSecs, 30, 15, 86_400) as i64 * 1000
     }
     pub fn rotate_ms(&self) -> i64 {
-        self.cfg.number(G::RotateSecs, 60, 15, 86_400) as i64 * 1000
+        self.cfg.number(G::RotateSecs, 60, MIN_EVERY, 86_400) as i64 * 1000
     }
     pub fn profile(&self, uid: u32) -> Option<&Profile> {
         self.cfg.profiles.iter().find(|p| p.uid == uid)
@@ -89,9 +97,15 @@ impl St {
     pub fn save(&mut self) {
         let i = self.index(self.sel);
         self.cfg.profiles[i] = self.draft.clone();
+        for f in [F::SmallKey, F::LargeKey] {
+            let k = self.draft.t(f).to_string();
+            if !k.contains("://") || live::check_url(&k, 256).is_some() {
+                self.cfg.keep_image(&k);
+            }
+        }
         self.cfg.base = self.index(self.base);
         if let Err(e) = sys::save(&self.path, &write_config(&self.cfg)) {
-            self.note = Some(format!("Couldn't save settings: {e}"));
+            self.note = Some(trf("Couldn't save the settings: {0}", &[&e.to_string()]));
         }
     }
     pub fn select(&mut self, uid: u32) {
@@ -121,6 +135,7 @@ impl St {
     }
     pub fn app_id(p: &Profile) -> &str {
         let id = p.t(F::AppId);
+        let id = if id.is_empty() { BUILT_IN_APP } else { id };
         if (15..=22).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) { id } else { "" }
     }
 
@@ -147,6 +162,9 @@ impl St {
         }
         let mut target = self.rule.filter(|_| self.overruled.is_none());
         if c.on(T::Rotation) && c.profiles.iter().any(|p| p.rotate) {
+            if self.hold && self.rot == self.sel && self.profile(self.rot).is_some() {
+                self.rot_next = now + self.rotate_ms();
+            }
             if now >= self.rot_next || self.rot_next - now > self.rotate_ms() || self.profile(self.rot).is_none() {
                 let shuffle = c.on(T::Shuffle).then(|| (now as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33);
                 self.rot = live::next_in_rotation(c, self.rot, shuffle).unwrap_or(self.base);
@@ -180,34 +198,59 @@ impl St {
             7 => wake.extend(v.end.map(|e| e - now + 50)),
             _ => {}
         }
-        rpc::set(true, St::app_id(&p), self.cfg.s[S::Pipe as usize], (!self.away).then(|| v.json()));
+        rpc::set(true, St::app_id(&p), self.cfg.s[S::Pipe as usize], (!self.away && !v.blank()).then(|| v.json()));
         wake.into_iter().min().map(|w| w.clamp(250, 6 * 3_600_000))
     }
 
+    /// `evaluate`, and lets the window follow the status that is showing unless something is being changed.
+    pub fn tick(&mut self) -> Option<i64> {
+        let before = self.active;
+        let next = self.evaluate();
+        if let Some(a) = self.active.filter(|_| self.active != before && before == Some(self.sel) && !self.hold) {
+            self.save();
+            self.select(a);
+        }
+        next
+    }
+    /// While the status that is showing is being changed, the rotation waits; afterwards its turn starts over.
+    pub fn set_hold(&mut self, on: bool) {
+        self.hold = on;
+        if !on && self.rot == self.sel {
+            self.rot_next = sys::now_ms() + self.rotate_ms();
+        }
+    }
+    /// A few words for the bottom of the window. Longer explanations are in `problems`.
     pub fn status_line(&self) -> (String, Tone) {
-        let (good, wait, bad, grey) = (Tone::Good, Tone::Wait, Tone::Bad, Tone::Off);
-        let shown = self.active.and_then(|u| self.profile(u));
-        if let Some(n) = &self.note {
-            return (n.clone(), bad);
+        let (text, tone) = if !self.on {
+            ("Hidden", Tone::Off)
+        } else {
+            match &self.status {
+                _ if self.active.and_then(|u| self.profile(u)).map_or(false, |p| St::app_id(p).is_empty()) => ("Not showing", Tone::Bad),
+                Status::Failed(_) => ("Not showing", Tone::Bad),
+                Status::Off | Status::Connecting => ("Connecting to Discord", Tone::Wait),
+                Status::Waiting => ("Waiting for Discord to open", Tone::Wait),
+                Status::Connected(_) if self.away => ("Hidden while you're away", Tone::Off),
+                Status::Connected(_) if self.active == Some(self.sel) && self.is_blank() => ("Empty status", Tone::Off),
+                Status::Connected(_) if self.active == Some(self.sel) => ("Live on Discord", Tone::Good),
+                Status::Connected(_) => ("Not the one showing", Tone::Off),
+            }
+        };
+        (tr(text).into(), tone)
+    }
+    fn is_blank(&self) -> bool {
+        [F::Name, F::Details, F::State, F::LargeKey].iter().all(|&f| self.draft.t(f).is_empty())
+    }
+    /// Everything that stops the status from looking the way the user wrote it.
+    pub fn problems(&self, warnings: &[String]) -> Vec<String> {
+        let mut v: Vec<String> = self.note.iter().cloned().collect();
+        if let Status::Failed(e) = &self.status {
+            v.push(tr(e).into());
         }
-        if !self.on {
-            return ("Status is off".into(), grey);
+        if St::app_id(&self.draft).is_empty() {
+            v.push(tr("That Discord app ID doesn't look right. It should be 17 to 20 digits.").into());
         }
-        if shown.map_or(true, |p| St::app_id(p).is_empty()) {
-            return match shown {
-                Some(p) if !p.t(F::AppId).is_empty() => ("That Application ID doesn't look right. It should be 17 to 20 digits.".into(), bad),
-                _ => ("Add a Discord Application ID, then press Save and show".into(), wait),
-            };
-        }
-        match &self.status {
-            Status::Off | Status::Connecting => ("Connecting to Discord...".into(), wait),
-            Status::Waiting => ("Waiting for Discord to open".into(), wait),
-            Status::Failed(e) => (e.clone(), bad),
-            Status::Connected(_) if self.away => ("Hidden while you're away".into(), grey),
-            Status::Connected(_) if self.active == Some(self.sel) && self.profile(self.sel).map_or(false, |p| *p != self.draft) =>
-                ("You have changes that aren't showing yet".into(), wait),
-            Status::Connected(u) => (format!("Showing \"{}\" as {u}", shown.map_or("", |p| p.title())), good),
-        }
+        v.extend_from_slice(warnings);
+        v
     }
 
     /// Everything as it should be right after launch.
@@ -219,7 +262,7 @@ impl St {
             base: base.uid, rule: None, overruled: None, rot: base.uid, rot_next: 0, active: None, away: false,
             shown_ms: now, started_ms: now, connected_ms: now, sessions: 0, status: Status::Off, note: None,
             cpu_prev: sys::cpu_times(), cpu_at: now, cpu: 0, next_uid: cfg.profiles.len() as u32 + 1,
-            told: String::new(), last_edit: 0, cfg,
+            told: String::new(), hold: false, cfg,
         };
         if s.cfg.profiles[s.cfg.base].rotate {
             s.rot_next = now + s.rotate_ms();
@@ -278,8 +321,7 @@ impl St {
     }
     pub fn duplicate(&mut self) {
         self.save();
-        let mut p = self.draft.clone();
-        p.set(F::Title, &format!("{} copy", self.draft.title()));
+        let p = self.draft.clone();
         let i = self.index(self.sel);
         self.add(p, i);
         self.save();
@@ -301,7 +343,7 @@ impl St {
     pub fn new_profile(&mut self) {
         self.save();
         let mut p = Config::default().profiles.remove(0);
-        p.set(F::Title, "New profile");
+        p.rotate = self.cfg.on(T::Rotation);
         p.set(F::AppId, &self.draft.f[F::AppId as usize].clone());
         let i = self.index(self.sel);
         self.add(p, i);
@@ -330,6 +372,11 @@ impl St {
         self.on = true;
         self.show(self.sel);
     }
+    /// Puts the changes made so far into effect.
+    pub fn apply(&mut self) {
+        self.note = None;
+        self.save();
+    }
     /// The next of the rotation if there is one, otherwise simply the next in the list.
     pub fn next_profile(&mut self) {
         let cur = self.active.unwrap_or(self.base);
@@ -355,13 +402,13 @@ impl St {
         }
     }
     pub fn set_every(&mut self, secs: u64) {
-        self.cfg.g[G::RotateSecs as usize] = secs.to_string();
+        self.cfg.g[G::RotateSecs as usize] = secs.clamp(MIN_EVERY, 86_400).to_string();
         self.rot_next = sys::now_ms() + self.rotate_ms();
         self.save();
     }
 }
 
-pub struct Row { pub title: String, pub sub: String, pub showing: bool, pub member: bool, pub rotation: bool, pub last: bool }
+pub struct Row { pub title: String, pub sub: String, pub image: String, pub app: String, pub showing: bool, pub member: bool, pub rotation: bool, pub last: bool }
 
 impl St {
     /// Is the rotation what decides the current status?
@@ -374,22 +421,28 @@ impl St {
         let p = if p.uid == self.sel { &self.draft } else { p };
         let showing = self.active == Some(p.uid) && !self.away && matches!(self.status, Status::Connected(_));
         let next = self.rotating() && !self.cfg.on(T::Shuffle) && live::next_in_rotation(&self.cfg, self.rot, None) == Some(p.uid);
-        let sub = if showing && self.rotating() {
-            format!("Showing, {} left", clock(self.rot_next - sys::now_ms() + 999))
+        let rotation = self.cfg.on(T::Rotation);
+        let sub = if showing && self.rotating() && !(self.hold && self.sel == p.uid) {
+            trf("Live, {0} left", &[&clock(self.rot_next - sys::now_ms() + 999)])
+        } else if showing && [F::Name, F::Details, F::State, F::LargeKey].iter().all(|&f| p.t(f).is_empty()) {
+            tr("Not showing").into()
         } else if showing {
-            if self.rule == Some(p.uid) { "Showing by its rule".into() } else { "Showing now".into() }
+            tr("Live").into()
+        } else if self.active == Some(p.uid) {
+            if self.away { tr("Hidden while you're away").into() } else { tr("Waiting for Discord").into() }
         } else if next {
-            "Up next".into()
+            tr("Next").into()
         } else if !p.t(F::Programs).is_empty() {
-            format!("With {}", p.t(F::Programs))
+            trf("With {0}", &[p.t(F::Programs)])
         } else if p.has_rules() {
-            format!("{} {}", p.t(F::Days), p.t(F::Hours)).trim().to_string()
-        } else if !p.t(F::Details).is_empty() {
-            p.t(F::Details).into()
+            let days: Vec<&str> = p.t(F::Days).split(',').map(|d| tr(d.trim())).collect();
+            format!("{} {}", days.join(" "), p.t(F::Hours)).trim().to_string()
+        } else if rotation {
+            tr(if p.rotate { "In the loop" } else { "Skipped" }).into()
         } else {
-            "Empty".into()
+            tr("Click to show").into()
         };
-        Some(Row { title: p.title().into(), sub, showing, member: p.rotate, rotation: self.cfg.on(T::Rotation), last: n + 1 == self.cfg.profiles.len() })
+        Some(Row { title: p.title().into(), sub, image: p.t(F::LargeKey).into(), app: St::app_id(p).into(), showing, member: p.rotate, rotation, last: n + 1 == self.cfg.profiles.len() })
     }
 }
 

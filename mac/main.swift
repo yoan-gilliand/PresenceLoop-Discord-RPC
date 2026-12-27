@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Thread.sleep(forTimeInterval: 0.1) // lets the goodbye to Discord go out
     }
 
+    func rebuildMenu() { NSApp.mainMenu = mainMenu() }
     @objc func showWindow() {
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
@@ -56,28 +57,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func applyLevel() { window.level = core.isOn(.topMost) ? .floating : .normal }
     func windowWillClose(_ n: Notification) {
+        core.open(nil)
         core.send("save")
         core.setVisible(false)
         if core.isOn(.closeToTray) { NSApp.setActivationPolicy(.accessory) } // no Dock icon while hidden
     }
     func windowDidChangeOcclusionState(_ n: Notification) { core.setVisible(window.occlusionState.contains(.visible)) }
 
-    /// The logo's "P" loop, drawn as a template so it follows the menu bar's colours.
+    /// The logo's open ring and dot, drawn as a template so it follows the menu bar's colours.
     func updateMenuBarIcon() {
         let update = Updates.shared.label != nil
         let i = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let p = NSBezierPath()
-            p.lineWidth = 2
+            p.lineWidth = 2.4
             p.lineCapStyle = .round
-            p.lineJoinStyle = .round
-            p.move(to: NSPoint(x: 5, y: 2.5))
-            p.line(to: NSPoint(x: 5, y: 11))
-            p.appendArc(withCenter: NSPoint(x: 9.5, y: 11), radius: 4.5, startAngle: 180, endAngle: -90, clockwise: true)
+            p.appendArc(withCenter: NSPoint(x: 9, y: 9), radius: 6, startAngle: 5, endAngle: -95)
             NSColor.black.setStroke()
             p.stroke()
             NSColor.black.setFill()
-            NSBezierPath(ovalIn: NSRect(x: 8, y: 9.5, width: 3, height: 3)).fill()
-            if update { NSBezierPath(ovalIn: NSRect(x: 13, y: 1, width: 5, height: 5)).fill() }
+            NSBezierPath(ovalIn: NSRect(x: 11.2, y: 2.4, width: 4.4, height: 4.4)).fill()
+            if update { NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 5, height: 5)).fill() }
             return true
         }
         i.isTemplate = true
@@ -100,12 +99,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             m.state = r.showing ? .on : .off
         }
         menu.addItem(.separator())
-        add(menu, core.s.on ? "Turn Status Off" : "Turn Status On", #selector(toggleStatus))
-        add(menu, "Next Profile", #selector(nextProfile))
-        add(menu, "Open PresenceLoop", #selector(showWindow))
+        add(menu, core.s.on ? t("Hide my status") : t("Show my status"), #selector(toggleStatus))
+        add(menu, t("Next status"), #selector(nextProfile))
+        add(menu, t("Open PresenceLoop"), #selector(showWindow))
         if let l = Updates.shared.label { add(menu, l, #selector(update)) }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit PresenceLoop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: t("Quit PresenceLoop"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
     @discardableResult
     private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
@@ -117,11 +116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleStatus() { core.act("on", core.s.on ? 0 : 1) }
     @objc private func nextProfile() { core.act("next") }
     @objc private func update() { Updates.shared.install() }
-    @objc private func newProfile() { core.act("new"); core.rename() }
+    @objc private func newProfile() { showWindow(); core.newStatus() }
     @objc private func importProfile() { core.importDialog() }
     @objc private func saveAndShow() { core.act("saveshow") }
     @objc private func duplicate() { core.act("duplicate") }
-    @objc private func openSettings() { core.page = .settings; showWindow() }
+    @objc private func openSettings() { core.open(nil); core.settings = true; showWindow() }
     @objc private func openFolder() { core.send("save"); NSWorkspace.shared.open(core.settingsFolder) }
 
     private func mainMenu() -> NSMenu {
@@ -133,46 +132,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return m
         }
         let app = sub("PresenceLoop")
-        app.addItem(withTitle: "About PresenceLoop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: t("About PresenceLoop"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        add(app, "Settings...", #selector(openSettings), ",")
-        add(app, "Show Settings File in Finder", #selector(openFolder))
+        add(app, t("Settings"), #selector(openSettings), ",")
+        add(app, t("Settings folder"), #selector(openFolder))
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide PresenceLoop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit PresenceLoop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let profile = sub("Profile")
-        add(profile, "New", #selector(newProfile), "n")
-        add(profile, "Import...", #selector(importProfile), "o")
-        add(profile, "Duplicate", #selector(duplicate), "d")
-        add(profile, "Save and Show", #selector(saveAndShow), "s")
-        add(profile, "Next Profile", #selector(nextProfile), "]")
-        let edit = sub("Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        app.addItem(withTitle: t("Hide PresenceLoop"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: t("Quit PresenceLoop"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let profile = sub(t("Status"))
+        add(profile, t("New status"), #selector(newProfile), "n")
+        add(profile, t("Import statuses"), #selector(importProfile), "o")
+        add(profile, t("Duplicate"), #selector(duplicate), "d")
+        add(profile, t("Show now"), #selector(saveAndShow), "s")
+        add(profile, t("Next status"), #selector(nextProfile), "]")
+        let edit = sub(t("Edit"))
+        edit.addItem(withTitle: t("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: t("Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        let win = sub("Window")
-        win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.addItem(withTitle: t("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: t("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: t("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: t("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let win = sub(t("Window"))
+        win.addItem(withTitle: t("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(withTitle: t("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = win
         return bar
     }
 
-    /// `--snapshot folder` saves a picture of every page and quits; used by the automatic checks.
+    /// `--snapshot folder` saves a picture of every bubble and quits; used by the automatic checks.
     private func snapshot(to folder: String) {
-        var pages: [Page] = [.text, .images, .timer, .rules, .settings]
+        var steps: [(String, () -> Void)] = [
+            ("window", {}), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
+            ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
+            ("settings", { self.core.open(nil); self.core.settings = true }),
+        ]
         func next() {
-            guard !pages.isEmpty else { return NSApp.terminate(nil) }
-            let p = pages.removeFirst()
-            core.page = p
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard !steps.isEmpty else { return NSApp.terminate(nil) }
+            let (name, go) = steps.removeFirst()
+            go()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 let v = self.window.contentView!
                 let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
                 v.cacheDisplay(in: v.bounds, to: r)
-                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(p).png"))
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
                 next()
             }
         }

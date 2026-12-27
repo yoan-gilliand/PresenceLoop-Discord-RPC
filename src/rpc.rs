@@ -37,6 +37,21 @@ pub fn sessions() -> u32 {
     SESSIONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Who Discord says we are, for the preview.
+#[derive(Clone, Default, PartialEq)]
+pub struct User { pub id: String, pub name: String, pub username: String, pub avatar: String }
+static USER: Mutex<Option<User>> = Mutex::new(None);
+pub fn user() -> Option<User> {
+    USER.lock().ok().and_then(|u| u.clone())
+}
+impl User {
+    /// Address of the profile picture, or nothing if Discord sent something odd.
+    pub fn picture(&self) -> Option<String> {
+        let plain = |s: &str| !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        (plain(&self.id) && plain(&self.avatar)).then(|| format!("https://cdn.discordapp.com/avatars/{}/{}.png?size=128", self.id, self.avatar))
+    }
+}
+
 const MAX_FRAME: usize = 1 << 20;
 /// Discord accepts about 5 updates per 20 seconds.
 const MIN_GAP: Duration = Duration::from_secs(4);
@@ -231,6 +246,10 @@ fn session(p: &mut Pipe, start: &Want, wake: &Wake, report: &dyn Fn(Status, Opti
                             let user = data.and_then(|d| d.get("user"));
                             let name = user.and_then(|u| u.text("global_name").or_else(|| u.text("username"))).unwrap_or("Discord");
                             let name: String = name.chars().take(40).collect();
+                            let get = |k: &str| user.and_then(|u| u.text(k)).unwrap_or("").chars().take(80).collect::<String>();
+                            if let Ok(mut u) = USER.lock() {
+                                *u = Some(User { id: get("id"), name: name.clone(), username: get("username"), avatar: get("avatar") });
+                            }
                             ready = Some((name.clone(), want().version));
                             SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             report(Status::Connected(name), None);

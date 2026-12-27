@@ -99,7 +99,7 @@ pub fn sha256(data: &[u8]) -> String {
 }
 
 #[cfg(windows)]
-pub use win::{check, clean, install};
+pub use win::{check, clean, get, install};
 
 #[cfg(windows)]
 mod win {
@@ -121,7 +121,7 @@ mod win {
     const NO_NET: &str = "Windows' web component isn't available.";
 
     /// Downloads a page or file with Windows' own HTTPS client, which checks certificates.
-    pub(super) fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
         let (secure, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
             (Some(r), _) => (true, r),
             (_, Some(r)) => (false, r),

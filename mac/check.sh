@@ -8,6 +8,9 @@ cat > "$work/a.ini" <<'INI'
 rotation=1
 rotate_seconds=60
 theme=1
+language=1
+accent=8
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/main/docs/social-preview.png
 check_updates=0
 [profile]
 title=Film night
@@ -17,7 +20,7 @@ details=Watching a classic
 state=With friends
 party_size=2
 party_max=5
-large_image=poster
+large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/main/docs/social-preview.png
 small_image=star
 button1_text=My list
 button1_url=example.com

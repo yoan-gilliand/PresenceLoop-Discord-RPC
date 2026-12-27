@@ -1,0 +1,261 @@
+Buenos días
+Buenas tardes
+Buenas noches
+{0}: se corta a {1} caracteres.
+{0}: hacen falta al menos 2 caracteres.
+{0}: no es un enlace web válido.
+Los enlaces copiados de un chat de Discord caducan en un día. Usa una imagen alojada en otro sitio.
+"{0}" no es un enlace. Los nombres de imagen solo funcionan con tu propio ID de aplicación de Discord.
+La imagen pequeña solo aparece junto a una grande.
+Un botón necesita un texto y un enlace.
+El texto del botón es demasiado largo y se corta.
+El tamaño del grupo solo aparece junto a la segunda línea.
+El tamaño del grupo necesita dos números mayores que 0.
+{0}: escribe algo como 2027-12-31 18:30.
+El final debe ser posterior al inicio.
+Indica cuántos minutos dura.
+Escribe un tiempo como 627:17:36.
+No se pudieron guardar los ajustes: {0}
+Ese ID de aplicación de Discord no parece correcto. Tiene entre 17 y 20 cifras.
+En directo, {0}
+En directo
+Oculto mientras no estás
+Esperando a Discord
+Siguiente
+Con {0}
+Haz clic para mostrar
+Estado vacío
+Pulsa las teclas
+Ninguno
+Elegir archivo
+Abrir
+Nunca
+Tras {0} min
+Cada {0} s
+lo que quieras
+Anterior
+Las imágenes que uses aparecerán aquí.
+Pega un enlace de imagen o GIF
+Texto al pasar el ratón
+Enlace al hacer clic
+Quitar
+Insertar texto en vivo
+Minutos
+Horas : minutos : segundos
+Texto del botón
+Discord te oculta tus propios botones. Tus amigos sí los ven.
+Mostrarlo solo
+Con esta app
+Elegir
+Entre
+A cualquier hora
+Inicio
+Fin
+Integrado
+Automático
+Duplicar
+Eliminar
+Cerrar
+Tus estados
+Nuevo estado
+Cambio automático
+Menos tiempo
+Tiempo de cada uno
+Más tiempo
+Imagen pequeña
+Imagen
+Temporizador
++ añadir un botón
+Más opciones
+Cargando...
+Ajustes
+Versión {0}, al día
+Versión {0}, no se pudo buscar actualizaciones
+Versión {0}
+Haz clic en tu tarjeta para cambiar lo que quieras.
+Tus amigos lo ven al momento.
+Tu perfil
+Abre Discord para verlo aquí
+quedan {0}
++ temporizador
+({0} de {1})
+{0} c/u
+Es tu único estado. Añade otro antes de eliminarlo.
+¿Eliminar "{0}"? No se puede deshacer.
+Mostrar ahora
+En la rotación
+Renombrar
+Subir
+Bajar
+Exportar...
+No se pudo guardar el archivo: {0}
+Actualizar a {0}
+Actualizando...
+Reiniciando...
+PresenceLoop {0} está disponible
+Haz clic aquí para abrir PresenceLoop y actualizar.
+¿Abrir la página de descarga?
+Otra app ya usa {0}.
+"{0}" no es un atajo. Prueba Ctrl+Alt+H.
+Ocultar mi estado
+Mostrar mi estado
+Siguiente estado
+Abrir PresenceLoop
+Salir
+Ese archivo no es un estado de PresenceLoop ni de CustomRP.
+Otra app...
+Windows no permitió cambiar el inicio automático.
+No se pudieron leer tus ajustes. PresenceLoop se detuvo para protegerlos.
+Windows no pudo crear la ventana.
+Al iniciar
+Iniciar con el ordenador
+Abrir en segundo plano
+Mostrar el estado al momento
+Seguir al cerrar
+Buscar actualizaciones
+Atajos
+Ocultar o mostrar mi estado
+Copia de seguridad
+Importar estados
+Carpeta de ajustes
+Aspecto
+Tema
+Color
+Idioma
+Tamaño
+Siempre visible
+Discord
+Qué Discord
+Ocultar cuando no estoy
+Actualizar texto en vivo
+Cargar imágenes
+Cambiar en orden aleatorio
+¿Qué estás haciendo?
+Elige una imagen
+Elige una imagen pequeña
+Escribe en tu tarjeta
+Botones
+Bajo tu nombre
+Tamaño del grupo
+Nombre en la lista
+ID de app Discord
++ primera línea
++ segunda línea
++ tercera línea
+Muestra los marcados, uno tras otro.
+Tu estado se queda hasta que lo cambies.
+Listo
+Ocultar
+Mostrar
+Oculto
+No se muestra
+Conectando con Discord
+Esperando a que se abra Discord
+En directo en Discord
+No es el que se muestra
+Se omite
+Discord no reconoce ese ID de aplicación.
+enero
+febrero
+marzo
+abril
+mayo
+junio
+julio
+agosto
+septiembre
+octubre
+noviembre
+diciembre
+domingo
+lunes
+martes
+miércoles
+jueves
+viernes
+sábado
+lun
+mar
+mié
+jue
+vie
+sáb
+dom
+Hora, 24 h
+Hora, 12 h
+Fecha
+Día de la semana
+Día del mes
+Mes
+Año
+Buenos días / tardes / noches
+Uso del procesador
+Uso de memoria
+Nivel de batería
+Tiempo con el ordenador encendido
+Tiempo con este estado
+Tiempo que falta hasta una fecha
+Días que faltan hasta una fecha
+Días desde una fecha
+Al azar en cada actualización
+Primera línea
+Segunda línea
+Texto de la imagen
+Texto de la imagen pequeña
+Enlace de la primera línea
+Enlace de la segunda línea
+Enlace de la imagen
+Enlace de la imagen pequeña
+Enlace del botón 1
+Enlace del botón 2
+Nombre de la actividad
+Jugando a
+Escuchando
+Viendo
+Compitiendo en
+Sin temporizador
+Desde que se abrió Discord
+Desde que se abrió PresenceLoop
+Desde ahora
+Mi hora local
+Desde una fecha
+Cuenta atrás
+Barra de progreso
+El número que quiera
+Como el ordenador
+Oscuro
+Claro
+1.º abierto
+2.º abierto
+3.º abierto
+4.º abierto
+Azul
+Verde azulado
+Verde
+Naranja
+Rojo
+Rosa
+Morado
+Gris
+Menta
+El componente web de Windows no está disponible.
+No se pudo conectar con GitHub.
+La descarga se interrumpió.
+La descarga es mayor de lo esperado.
+La información de la versión está dañada.
+La descarga no coincide con la versión, así que no se instaló.
+Deshacer
+Rehacer
+Cortar
+Copiar
+Pegar
+Seleccionar todo
+Acerca de PresenceLoop
+Ocultar PresenceLoop
+Salir de PresenceLoop
+Edición
+Ventana
+Estado
+Minimizar
+Cancelar
+macOS no permitió cambiar el inicio automático: {0}

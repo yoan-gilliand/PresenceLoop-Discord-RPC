@@ -3,6 +3,7 @@
 //! Swift sends short commands and reads back one JSON picture of everything it has to draw, so all
 //! rules and limits stay in Rust. Strings returned here must be given back to `pl_free`.
 use crate::json::quote;
+use crate::lang;
 use crate::live;
 use crate::model::*;
 use crate::state::{St, Tone};
@@ -44,6 +45,7 @@ pub unsafe extern "C" fn pl_open(path: *const c_char) -> bool {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
         Err(_) => return false,
     };
+    lang::choose(cfg.s[S::Lang as usize]);
     if let Ok(mut a) = APP.lock() {
         *a = Some(St::new(path, String::new(), cfg));
     }
@@ -70,7 +72,7 @@ pub unsafe extern "C" fn pl_facts(cpu_idle: u64, cpu_total: u64, ram: u32, batte
 /// Decides what to show. Returns the milliseconds until it should be asked again, or -1 for never.
 #[no_mangle]
 pub extern "C" fn pl_evaluate() -> i64 {
-    with(|s| s.evaluate()).flatten().unwrap_or(-1)
+    with(|s| s.tick()).flatten().unwrap_or(-1)
 }
 
 /// Runs a command; see the match for the list. Returns text for the few that answer, otherwise null.
@@ -87,9 +89,14 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
         "choice" if n / 100 < 3 && n % 100 < [TYPES.len(), DISPLAYS.len(), TIMES.len()][n / 100] => s.draft.c[n / 100] = n % 100,
         // Settings: text, drop-down (index * 100 + value), switch.
         "global" if n < s.cfg.g.len() => { s.cfg.g[n] = text; s.save() }
-        "setting" if n / 100 < 4 && n % 100 < [THEMES.len(), ACCENTS.len(), SCALES.len(), PIPES.len()][n / 100] => { s.cfg.s[n / 100] = n % 100; s.save() }
-        "switch" => if let Some(t) = [T::Rotation, T::Shuffle, T::Startup, T::StartHidden, T::ShowOnLaunch, T::CloseToTray, T::TopMost, T::Updates].get(n) { s.flip(*t); s.save() }
-        "every" => s.set_every(a.max(15) as u64),
+        "setting" if n / 100 < S_MAX.len() && n % 100 < S_MAX[n / 100] => {
+            s.cfg.s[n / 100] = n % 100;
+            lang::choose(s.cfg.s[S::Lang as usize]);
+            s.save()
+        }
+        "switch" => if let Some(t) = [T::Rotation, T::Shuffle, T::Startup, T::StartHidden, T::ShowOnLaunch, T::CloseToTray, T::TopMost, T::Updates, T::Pictures].get(n) { s.flip(*t); s.save() }
+        "every" => if let Some(t) = parse_span(&text) { s.set_every(t) },
+        "everystep" => { let t = step_every(s.rotate_ms() as u64 / 1000, a > 0); s.set_every(t) }
         // The list, by position.
         "select" => s.select_row(n),
         "show" => s.show_row(n),
@@ -108,6 +115,9 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
             answer = Some(out);
         }
         "saveshow" => s.save_and_show(),
+        "apply" => s.apply(),
+        "hold" => s.set_hold(a != 0),
+        "language" => lang::set_system(&text),
         "save" => s.save(),
         "next" => s.next_profile(),
         "on" => { s.on = a != 0; s.note = None }
@@ -120,6 +130,14 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
         _ => {}
     });
     answer.map_or(std::ptr::null_mut(), give)
+}
+
+/// A text of the interface in the current language.
+/// # Safety
+/// `text` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn pl_tr(text: *const c_char) -> *mut c_char {
+    give(lang::tr(&take(text)).to_string())
 }
 
 /// # Safety
@@ -181,9 +199,9 @@ pub extern "C" fn pl_options() -> *mut c_char {
         texts("accents", &ACCENTS.map(|a| a.0));
         texts("tokens", &live::TOKENS.map(|t| t.0));
         texts("tokenHelp", &live::TOKENS.map(|t| t.1));
-        texts("every", &EVERY.map(|e| e.1));
+        texts("languages", &lang::NAMES);
         j.key("accentColours").list(ACCENTS, |j, a| j.raw(a.1));
-        j.key("everySeconds").list(EVERY, |j, e| j.raw(e.0));
+        j.key("timeOrder").list(TIME_ORDER, |j, n| j.raw(n));
         j.key("version").s(update::VERSION);
     });
     give(j.0)
@@ -201,13 +219,22 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("on").raw(s.on);
             j.key("selected").raw(s.index(s.sel));
             j.key("status").s(&line);
+            j.key("problems").list(s.problems(&v.warnings), |j, p| j.s(&p));
+            j.key("active").raw(s.active == Some(s.sel));
+            j.key("images").list(&s.cfg.images, |j, i| j.s(i));
+            j.key("lines").list(s.draft.lines(), |j, f| j.raw(f as usize));
+            j.key("app").s(St::app_id(&s.draft));
+            let u = rpc::user().unwrap_or_default();
+            j.key("user").s(&u.name);
+            j.key("username").s(&u.username);
+            j.key("avatar").s(&u.picture().unwrap_or_default());
             j.key("tone").raw(match tone { Tone::Off => 0, Tone::Good => 1, Tone::Wait => 2, Tone::Bad => 3 });
             j.key("fields").list(&s.draft.f, |j, f| j.s(f));
             j.key("choices").list(s.draft.c, |j, n| j.raw(n));
             j.key("globals").list(&s.cfg.g, |j, g| j.s(g));
             j.key("settings").list(s.cfg.s, |j, n| j.raw(n));
             j.key("switches").list(s.cfg.t, |j, b| j.raw(b));
-            j.key("everySeconds").raw(s.rotate_ms() / 1000);
+            j.key("every").s(&show_span(s.rotate_ms() as u64 / 1000));
             j.key("members").raw(s.cfg.profiles.iter().filter(|p| p.rotate).count());
             // Progress of the current turn, or -1 when the rotation isn't what decides.
             j.key("turn").raw(if s.rotating() { 1.0 - ((s.rot_next - c.now_ms) as f64 / s.rotate_ms() as f64).clamp(0.0, 1.0) } else { -1.0 });
@@ -218,6 +245,8 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
                         j.key("id").raw(id);
                         j.key("title").s(&r.title);
                         j.key("sub").s(&r.sub);
+                        j.key("image").s(&r.image);
+                        j.key("app").s(&r.app);
                         j.key("showing").raw(r.showing);
                         j.key("member").raw(r.member);
                     });
@@ -225,7 +254,7 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             });
             j.key("view").obj(|j| {
                 j.key("kind").raw(v.kind);
-                for (k, t) in [("name", &v.name), ("details", &v.details), ("state", &v.state), ("large", &v.large[0]), ("small", &v.small[0])] {
+                for (k, t) in [("name", &v.name), ("details", &v.details), ("state", &v.state), ("large", &v.large[0]), ("small", &v.small[0]), ("largeText", &v.large[1])] {
                     j.key(k).s(t);
                 }
                 j.key("party").s(&v.party.map_or(String::new(), |(a, b)| format!("({a} of {b})")));
@@ -233,7 +262,6 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
                 j.key("start").raw(v.start.unwrap_or(0));
                 j.key("end").raw(v.end.unwrap_or(0));
                 j.key("now").raw(c.now_ms);
-                j.key("warnings").list(&v.warnings, |j, w| j.s(w));
             });
         });
         j.0
@@ -312,6 +340,7 @@ mod tests {
             assert!(body.contains(r#""details":"Hello \"42%\"""#), "{body}");
 
             // A rule on an app name, written the Windows way, takes over.
+            // A new status carries its own application over; clear it to try the built-in one later.
             run("new", 0, "");
             run("field", F::Title as i64, "Art");
             run("field", F::Details as i64, "Modelling");
@@ -324,7 +353,9 @@ mod tests {
             let j = own(pl_snapshot()).unwrap();
             let j = json::parse(j.as_bytes()).expect("snapshot is valid JSON");
             assert_eq!(j.num("selected"), Some(1.0));
-            assert_eq!(j.text("status"), Some("Showing \"Art\" as bob"));
+            assert_eq!(j.text("status"), Some("Live on Discord"));
+            assert_eq!((j.text("user"), j.text("app")), (Some("bob"), Some("123456789012345678")));
+            assert_eq!(St::app_id(&Profile::default()), crate::state::BUILT_IN_APP);
             assert!(json::parse(own(pl_options()).unwrap().as_bytes()).is_some());
 
             run("move", 1000, "");
@@ -333,7 +364,7 @@ mod tests {
             assert_eq!(run("import", 0, "Old\n<Preset><Details>a</Details></Preset>").as_deref(), Some("ok"));
             assert_eq!(run("hotkey", 0, "Cmd+Option+K").as_deref(), Some("9 75"));
             let saved = std::fs::read_to_string(dir.join("a.ini")).unwrap();
-            assert!(saved.find("title=Art").unwrap() < saved.find("title=My status").unwrap() && saved.contains("title=Old"));
+            assert!(saved.find("title=Art").unwrap() < saved.find("details=Hello").unwrap() && saved.contains("title=Old"));
             // Nonsense must be ignored, not crash.
             for cmd in ["field", "choice", "global", "setting", "switch", "select", "show", "member", "move", "zzz"] {
                 run(cmd, 99_999, "x");

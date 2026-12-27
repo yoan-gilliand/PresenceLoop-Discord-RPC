@@ -90,6 +90,9 @@ pub fn idle_s() -> u32 {
 
 /// Lower-case names of running programs. Names only; no process is opened.
 pub fn running() -> Vec<String> {
+    processes().into_iter().map(|p| p.1).collect()
+}
+fn processes() -> Vec<(u32, String)> {
     let mut out = Vec::new();
     // SAFETY: standard Toolhelp walk; szExeFile is NUL-terminated within its fixed array.
     unsafe {
@@ -102,12 +105,51 @@ pub fn running() -> Vec<String> {
         let mut ok = Process32FirstW(s, &mut e);
         while ok != 0 {
             let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
-            out.push(String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase());
+            out.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase()));
             ok = Process32NextW(s, &mut e);
         }
         CloseHandle(s);
     }
     out
+}
+
+/// Programs with a window people can see: (window title, lower-case exe name). For the app picker.
+pub fn windowed_programs() -> Vec<(String, String)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
+        let out = &mut *(out as *mut Vec<(String, u32)>);
+        let mut b = [0u16; 128];
+        if IsWindowVisible(h) != 0 && GetWindow(h, GW_OWNER).is_null() {
+            let n = GetWindowTextW(h, b.as_mut_ptr(), b.len() as i32);
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, &mut pid);
+            if n > 0 && pid != GetCurrentProcessId() {
+                out.push((String::from_utf16_lossy(&b[..n as usize]), pid));
+            }
+        }
+        1
+    }
+    let mut found: Vec<(String, u32)> = Vec::new();
+    // SAFETY: the callback only runs during this call, while `found` is alive.
+    unsafe { EnumWindows(Some(each), &mut found as *mut _ as LPARAM) };
+    let names = processes();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (title, pid) in found {
+        if let Some((_, exe)) = names.iter().find(|p| p.0 == pid) {
+            if !out.iter().any(|o| o.1 == *exe) {
+                out.push((title, exe.clone()));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out
+}
+/// The language Windows is shown in, such as "fr-CH".
+pub fn language() -> String {
+    let mut b = [0u16; 85];
+    // SAFETY: the buffer has the documented maximum size.
+    let n = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(b.as_mut_ptr(), b.len() as i32) };
+    String::from_utf16_lossy(&b[..(n.max(1) - 1) as usize])
 }
 
 /// Looks up an optional function in a DLL loaded strictly from the Windows folder.

@@ -1,0 +1,261 @@
+Bom dia
+Boa tarde
+Boa noite
+{0}: cortado em {1} caracteres.
+{0}: precisa de pelo menos 2 caracteres.
+{0}: não é um link válido.
+Links copiados de uma conversa do Discord param de funcionar depois de um dia. Use uma imagem hospedada em outro lugar.
+"{0}" não é um link. Nomes de imagem só funcionam com o seu próprio ID de aplicativo do Discord.
+A imagem pequena só aparece junto com uma grande.
+Um botão precisa de um texto e de um link.
+O texto do botão é longo demais e será cortado.
+O tamanho do grupo só aparece ao lado da segunda linha.
+O tamanho do grupo precisa de dois números acima de 0.
+{0}: escreva algo como 2027-12-31 18:30.
+O fim precisa ser depois do início.
+Informe quantos minutos dura.
+Digite um tempo como 627:17:36.
+Não foi possível salvar as configurações: {0}
+Esse ID de aplicativo do Discord parece errado. Ele tem de 17 a 20 dígitos.
+Ao vivo, {0}
+Ao vivo
+Oculto enquanto você está fora
+Esperando o Discord
+Próximo
+Com {0}
+Clique para mostrar
+Status vazio
+Pressione as teclas
+Nenhum
+Escolher arquivo
+Abrir
+Nunca
+Depois de {0} min
+A cada {0} s
+o que quiser
+Anterior
+As imagens que você usar vão aparecer aqui.
+Cole um link de imagem ou GIF
+Texto ao passar o mouse
+Link ao clicar
+Remover
+Inserir texto dinâmico
+Minutos
+Horas : minutos : segundos
+Texto do botão
+O Discord esconde seus próprios botões de você. Seus amigos veem.
+Mostrar sozinho
+Com este app
+Escolher
+Entre
+Qualquer hora
+Início
+Fim
+Integrado
+Automático
+Duplicar
+Excluir
+Fechar
+Seus status
+Novo status
+Troca automática
+Menos tempo
+Tempo de cada um
+Mais tempo
+Imagem pequena
+Imagem
+Cronômetro
++ adicionar um botão
+Mais opções
+Carregando...
+Configurações
+Versão {0}, atualizada
+Versão {0}, não foi possível buscar atualizações
+Versão {0}
+Clique no seu cartão para mudar o que quiser.
+Seus amigos veem na hora.
+Seu perfil
+Abra o Discord para vê-lo aqui
+faltam {0}
++ cronômetro
+({0} de {1})
+{0} cada
+É o seu único status. Adicione outro antes de excluir.
+Excluir "{0}"? Não dá para desfazer.
+Mostrar agora
+Na rotação
+Renomear
+Mover para cima
+Mover para baixo
+Exportar...
+Não foi possível salvar o arquivo: {0}
+Atualizar para {0}
+Atualizando...
+Reiniciando...
+PresenceLoop {0} está disponível
+Clique aqui para abrir o PresenceLoop e atualizar.
+Abrir a página de download?
+Outro app já usa {0}.
+"{0}" não é um atalho. Tente Ctrl+Alt+H.
+Ocultar meu status
+Mostrar meu status
+Próximo status
+Abrir o PresenceLoop
+Sair
+Esse arquivo não é um status do PresenceLoop nem do CustomRP.
+Outro app...
+O Windows não permitiu mudar a inicialização automática.
+Não foi possível ler suas configurações. O PresenceLoop parou para protegê-las.
+O Windows não conseguiu criar a janela.
+Inicialização
+Iniciar com o computador
+Abrir em segundo plano
+Mostrar o status na hora
+Continuar ao fechar
+Buscar atualizações
+Atalhos
+Ocultar ou mostrar meu status
+Backup
+Importar status
+Pasta de configurações
+Aparência
+Tema
+Cor
+Idioma
+Tamanho
+Sempre no topo
+Discord
+Qual Discord
+Ocultar quando eu sair
+Atualizar texto dinâmico
+Carregar imagens
+Trocar em ordem aleatória
+O que você está fazendo?
+Escolha uma imagem
+Escolha uma imagem pequena
+Escreva no seu cartão
+Botões
+Abaixo do seu nome
+Tamanho do grupo
+Nome na lista
+ID do app Discord
++ primeira linha
++ segunda linha
++ terceira linha
+Mostra os marcados, um após o outro.
+Seu status fica até você trocar.
+Pronto
+Ocultar
+Mostrar
+Oculto
+Não aparece
+Conectando ao Discord
+Esperando o Discord abrir
+Ao vivo no Discord
+Não é o que está aparecendo
+Ignorado
+O Discord não reconhece esse ID de aplicativo.
+janeiro
+fevereiro
+março
+abril
+maio
+junho
+julho
+agosto
+setembro
+outubro
+novembro
+dezembro
+domingo
+segunda-feira
+terça-feira
+quarta-feira
+quinta-feira
+sexta-feira
+sábado
+seg
+ter
+qua
+qui
+sex
+sáb
+dom
+Hora, 24 h
+Hora, 12 h
+Data
+Dia da semana
+Dia do mês
+Mês
+Ano
+Bom dia / boa tarde / boa noite
+Uso do processador
+Uso da memória
+Nível da bateria
+Há quanto tempo o PC está ligado
+Há quanto tempo este status aparece
+Tempo até uma data
+Dias até uma data
+Dias desde uma data
+Aleatório a cada atualização
+Primeira linha
+Segunda linha
+Texto da imagem
+Texto da imagem pequena
+Link da primeira linha
+Link da segunda linha
+Link da imagem
+Link da imagem pequena
+Link do botão 1
+Link do botão 2
+Nome da atividade
+Jogando
+Ouvindo
+Assistindo
+Competindo em
+Sem cronômetro
+Desde que o Discord abriu
+Desde que o PresenceLoop abriu
+A partir de agora
+Minha hora local
+Desde uma data
+Contagem regressiva
+Barra de progresso
+O número que eu quiser
+Igual ao computador
+Escuro
+Claro
+1º aberto
+2º aberto
+3º aberto
+4º aberto
+Azul
+Azul-petróleo
+Verde
+Laranja
+Vermelho
+Rosa
+Roxo
+Cinza
+Menta
+O componente web do Windows não está disponível.
+Não foi possível acessar o GitHub.
+O download foi interrompido.
+O download é maior que o esperado.
+As informações da versão estão danificadas.
+O download não corresponde à versão, então não foi instalado.
+Desfazer
+Refazer
+Recortar
+Copiar
+Colar
+Selecionar tudo
+Sobre o PresenceLoop
+Ocultar o PresenceLoop
+Sair do PresenceLoop
+Editar
+Janela
+Status
+Minimizar
+Cancelar
+O macOS não permitiu mudar a inicialização automática: {0}

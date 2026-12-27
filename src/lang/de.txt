@@ -1,0 +1,261 @@
+Guten Morgen
+Guten Tag
+Guten Abend
+{0}: wird auf {1} Zeichen gekürzt.
+{0}: mindestens 2 Zeichen nötig.
+{0}: kein gültiger Weblink.
+Links aus einem Discord-Chat funktionieren nach einem Tag nicht mehr. Nimm ein Bild, das woanders liegt.
+"{0}" ist kein Link. Bildnamen funktionieren nur mit deiner eigenen Discord-App-ID.
+Das kleine Bild erscheint nur zusammen mit einem großen.
+Eine Schaltfläche braucht Text und Link.
+Der Text der Schaltfläche ist zu lang und wird gekürzt.
+Die Gruppengröße erscheint nur neben der zweiten Zeile.
+Die Gruppengröße braucht zwei Zahlen über 0.
+{0}: schreibe zum Beispiel 2027-12-31 18:30.
+Das Ende muss nach dem Anfang liegen.
+Gib an, wie viele Minuten es dauert.
+Gib eine Zeit wie 627:17:36 ein.
+Einstellungen konnten nicht gespeichert werden: {0}
+Diese Discord-App-ID sieht falsch aus. Sie hat 17 bis 20 Ziffern.
+Live, {0}
+Live
+Verborgen, solange du weg bist
+Warte auf Discord
+Als Nächstes
+Mit {0}
+Klicken zum Anzeigen
+Leerer Status
+Tasten drücken
+Keine
+Datei wählen
+Öffnen
+Nie
+Nach {0} Min.
+Alle {0} s
+was du willst
+Zurück
+Deine benutzten Bilder erscheinen hier.
+Bild- oder GIF-Link einfügen
+Text beim Darüberfahren
+Link beim Anklicken
+Entfernen
+Live-Text einfügen
+Minuten
+Stunden : Minuten : Sekunden
+Text der Schaltfläche
+Discord zeigt dir deine eigenen Schaltflächen nicht. Deine Freunde sehen sie.
+Von selbst anzeigen
+Mit dieser App
+Wählen
+Zwischen
+Jederzeit
+Anfang
+Ende
+Eingebaut
+Automatisch
+Duplizieren
+Löschen
+Schließen
+Deine Status
+Neuer Status
+Automatisch wechseln
+Kürzer
+Dauer pro Status
+Länger
+Kleines Bild
+Bild
+Timer
++ Schaltfläche hinzufügen
+Mehr Optionen
+Lädt...
+Einstellungen
+Version {0}, aktuell
+Version {0}, Updates nicht prüfbar
+Version {0}
+Klicke auf deine Karte, um etwas zu ändern.
+Deine Freunde sehen es sofort.
+Dein Profil
+Öffne Discord, um es hier zu sehen
+noch {0}
++ Timer
+({0} von {1})
+je {0}
+Das ist dein einziger Status. Füge erst einen anderen hinzu.
+"{0}" löschen? Das lässt sich nicht rückgängig machen.
+Jetzt anzeigen
+In der Runde
+Umbenennen
+Nach oben
+Nach unten
+Exportieren...
+Datei konnte nicht gespeichert werden: {0}
+Auf {0} aktualisieren
+Wird aktualisiert...
+Neustart...
+PresenceLoop {0} ist verfügbar
+Klicke hier, um PresenceLoop zu öffnen und zu aktualisieren.
+Stattdessen die Download-Seite öffnen?
+{0} wird schon von einer anderen App benutzt.
+"{0}" ist keine Tastenkombination. Versuche Ctrl+Alt+H.
+Meinen Status verbergen
+Meinen Status anzeigen
+Nächster Status
+PresenceLoop öffnen
+Beenden
+Diese Datei ist kein PresenceLoop- oder CustomRP-Status.
+Andere App...
+Windows hat die Änderung des Autostarts nicht erlaubt.
+Deine Einstellungen sind nicht lesbar. PresenceLoop wurde beendet, um sie zu schützen.
+Windows konnte das Fenster nicht erstellen.
+Start
+Mit dem Computer starten
+Im Hintergrund öffnen
+Status sofort anzeigen
+Nach dem Schließen weiterlaufen
+Nach Updates suchen
+Tastenkombinationen
+Status verbergen oder anzeigen
+Sicherung
+Status importieren
+Einstellungsordner
+Aussehen
+Design
+Farbe
+Sprache
+Größe
+Immer im Vordergrund
+Discord
+Welches Discord
+Bei Abwesenheit verbergen
+Live-Text aktualisieren
+Bilder laden
+In zufälliger Reihenfolge
+Was machst du?
+Bild wählen
+Kleines Bild wählen
+Schreib auf deine Karte
+Schaltflächen
+Unter deinem Namen
+Gruppengröße
+Name in der Liste
+Discord-App-ID
++ erste Zeile
++ zweite Zeile
++ dritte Zeile
+Zeigt die angehakten nacheinander.
+Dein Status bleibt, bis du ihn änderst.
+Fertig
+Verbergen
+Anzeigen
+Verborgen
+Wird nicht angezeigt
+Verbinde mit Discord
+Warte, bis Discord geöffnet wird
+Live auf Discord
+Nicht der angezeigte
+Übersprungen
+Discord kennt diese App-ID nicht.
+Januar
+Februar
+März
+April
+Mai
+Juni
+Juli
+August
+September
+Oktober
+November
+Dezember
+Sonntag
+Montag
+Dienstag
+Mittwoch
+Donnerstag
+Freitag
+Samstag
+Mo
+Di
+Mi
+Do
+Fr
+Sa
+So
+Uhrzeit, 24 Stunden
+Uhrzeit, 12 Stunden
+Datum
+Wochentag
+Tag des Monats
+Monat
+Jahr
+Guten Morgen / Tag / Abend
+Prozessorauslastung
+Speicherauslastung
+Akkustand
+Wie lange der Computer läuft
+Wie lange dieser Status läuft
+Zeit bis zu einem Datum
+Tage bis zu einem Datum
+Tage seit einem Datum
+Zufällig bei jeder Aktualisierung
+Erste Zeile
+Zweite Zeile
+Bildtext
+Text des kleinen Bildes
+Link der ersten Zeile
+Link der zweiten Zeile
+Bildlink
+Link des kleinen Bildes
+Link der Schaltfläche 1
+Link der Schaltfläche 2
+Name der Aktivität
+Spielt
+Hört
+Schaut
+Tritt an bei
+Kein Timer
+Seit Discord offen ist
+Seit PresenceLoop offen ist
+Ab jetzt
+Meine Ortszeit
+Seit einem Datum
+Countdown
+Fortschrittsbalken
+Beliebige Zahl
+Wie der Computer
+Dunkel
+Hell
+1. geöffnetes
+2. geöffnetes
+3. geöffnetes
+4. geöffnetes
+Blau
+Petrol
+Grün
+Orange
+Rot
+Rosa
+Lila
+Grau
+Minze
+Die Webkomponente von Windows fehlt.
+GitHub ist nicht erreichbar.
+Der Download wurde unterbrochen.
+Der Download ist größer als erwartet.
+Die Versionsdaten sind beschädigt.
+Der Download passt nicht zur Version und wurde nicht installiert.
+Rückgängig
+Wiederholen
+Ausschneiden
+Kopieren
+Einsetzen
+Alles auswählen
+Über PresenceLoop
+PresenceLoop ausblenden
+PresenceLoop beenden
+Bearbeiten
+Fenster
+Status
+Im Dock ablegen
+Abbrechen
+macOS hat die Änderung des Anmeldeobjekts nicht erlaubt: {0}

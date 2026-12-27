@@ -4,36 +4,44 @@ import AppKit
 enum Field: Int {
     case title, appId, name, details, detailsUrl, state, stateUrl, partySize, partyMax
     case largeKey, largeText, largeUrl, smallKey, smallText, smallUrl
-    case b1Text, b1Url, b2Text, b2Url, start, end, minutes, programs, hours, days
+    case b1Text, b1Url, b2Text, b2Url, start, end, minutes, programs, hours, days, elapsed
 }
 enum Choice: Int { case type, display, time }
 enum Global: Int { case rotateSeconds, idleMinutes, refreshSeconds, hotkeyToggle, hotkeyNext }
-enum Setting: Int { case theme, accent, scale, pipe }
-enum Switch: Int { case rotation, shuffle, startup, startHidden, showOnLaunch, closeToTray, topMost, updates }
-enum Page: Int { case text, images, timer, rules, settings }
+enum Setting: Int { case theme, accent, scale, pipe, language }
+enum Switch: Int { case rotation, shuffle, startup, startHidden, showOnLaunch, closeToTray, topMost, updates, pictures }
+/// What is open next to the card.
+enum Bubble: Equatable { case verb, big, small, line(Int), timer, buttons, more }
+
+/// A text of the interface in the user's language; see src/lang.rs.
+func t(_ s: String, _ args: String...) -> String {
+    let text = Texts.known[s] ?? { let v = owned(pl_tr(s)) ?? s; Texts.known[s] = v; return v }()
+    return args.enumerated().reduce(text) { $0.replacingOccurrences(of: "{\($1.offset)}", with: $1.element) }
+}
+enum Texts { static var known: [String: String] = [:] }
 
 struct Options: Decodable {
-    let types, displays, times, themes, pipes, accents, tokens, tokenHelp, every: [String]
-    let accentColours, everySeconds: [Int]
+    let types, displays, times, themes, pipes, accents, tokens, tokenHelp, languages: [String]
+    let accentColours, timeOrder: [Int]
     let version: String
 }
 struct Row: Decodable, Identifiable, Equatable {
     let id: Int
-    let title, sub: String
+    let title, sub, image, app: String
     let showing, member: Bool
 }
 struct Card: Decodable {
     let kind: Int
-    let name, details, state, large, small, party: String
-    let buttons, warnings: [String]
+    let name, details, state, large, small, largeText, party: String
+    let buttons: [String]
     let start, end, now: Int
 }
 struct Snapshot: Decodable {
-    let on: Bool
-    let selected, tone, members, everySeconds: Int
-    let status: String
-    let fields, globals: [String]
-    let choices, settings: [Int]
+    let on, active: Bool
+    let selected, tone, members: Int
+    let status, every, app, user, username, avatar: String
+    let fields, globals, problems, images: [String]
+    let choices, settings, lines: [Int]
     let switches: [Bool]
     let turn: Double
     let rows: [Row]
@@ -53,12 +61,11 @@ final class Core: ObservableObject {
 
     let options: Options
     @Published private(set) var s: Snapshot
-    @Published var page = Page.text
-    @Published var hint = ""
-    /// Changes when the profile name should take the keyboard focus.
-    @Published var renames = 0
-    var lastField = Field.details
+    @Published var settings = false
+    @Published private(set) var bubble: Bubble?
     private var wake: Timer?
+    /// Runs once, shortly after the last key press in a text box.
+    private var soon: Timer?
     private var clock: Timer?
 
     static func decode<T: Decodable>(_ text: String?) -> T {
@@ -76,11 +83,12 @@ final class Core: ObservableObject {
             // Don't start with blank settings: saving would overwrite the real ones.
             NSApplication.shared.activate(ignoringOtherApps: true)
             let a = NSAlert()
-            a.messageText = "Couldn't read your settings, so PresenceLoop stopped to keep them safe."
+            a.messageText = t("Couldn't read your settings, so PresenceLoop stopped to keep them safe.")
             a.informativeText = path
             a.runModal()
             exit(1)
         }
+        _ = owned(pl_do("language", 0, Locale.preferredLanguages.first ?? "en"))
         settingsFolder = URL(fileURLWithPath: path).deletingLastPathComponent()
         options = Self.decode(owned(pl_options()))
         s = Self.decode(owned(pl_snapshot()))
@@ -135,6 +143,7 @@ final class Core: ObservableObject {
         t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         clock = t
+        Pictures.shared.retry()
         refresh()
     }
 
@@ -142,12 +151,29 @@ final class Core: ObservableObject {
 
     func field(_ f: Field) -> String { s.fields[f.rawValue] }
     func set(_ f: Field, _ v: String) {
+        if v == field(f) { return }
         send("field", f.rawValue, String(v.prefix(1000)))
         refresh()
+        soon?.invalidate()
+        let timer = Timer(timeInterval: 0.8, repeats: false) { _ in Core.shared.apply() }
+        RunLoop.main.add(timer, forMode: .common)
+        soon = timer
+    }
+    /// Saves the changes made so far and lets Discord know.
+    func apply() {
+        soon?.invalidate()
+        soon = nil
+        act("apply")
+    }
+    func open(_ b: Bubble?) {
+        if b == bubble { return }
+        bubble = b
+        send("hold", b == nil ? 0 : 1)
+        apply()
     }
     func set(_ c: Choice, _ v: Int) {
         send("choice", c.rawValue * 100 + v)
-        refresh()
+        apply()
     }
     func set(_ g: Global, _ v: String) {
         act("global", g.rawValue, v)
@@ -156,6 +182,11 @@ final class Core: ObservableObject {
     func set(_ x: Setting, _ v: Int) {
         act("setting", x.rawValue * 100 + v)
         if x == .theme { applyTheme() }
+        if x == .language {
+            Texts.known = [:]
+            refresh()
+            AppDelegate.shared.rebuildMenu()
+        }
     }
     func isOn(_ t: Switch) -> Bool { s.switches[t.rawValue] }
     func flip(_ t: Switch) {
@@ -176,35 +207,47 @@ final class Core: ObservableObject {
     // MARK: Actions on profiles
 
     func index(_ id: Int) -> Int? { s.rows.firstIndex { $0.id == id } }
+    /// Edits another status, without showing it yet.
     func select(_ id: Int) {
-        guard let i = index(id) else { return }
-        if i != s.selected { act("select", i) }
-        if page == .settings { page = .text }
+        open(nil)
+        settings = false
+        if let i = index(id), i != s.selected { act("select", i) }
+    }
+    func show(_ id: Int) {
+        select(id)
+        if let i = index(id) { act("show", i) }
     }
     func rename() {
-        page = .text
-        renames += 1
+        settings = false
+        open(.more)
+    }
+    func newStatus() {
+        open(nil)
+        settings = false
+        act("new")
+        open(.line(0))
     }
     func deleteSelected() {
         let a = NSAlert()
         let title = s.rows[s.selected].title
         if s.rows.count < 2 {
-            a.messageText = "This is your only profile, so it can't be deleted."
-            a.informativeText = "Add another one first."
+            a.messageText = t("This is your only status. Add another one before deleting it.")
             a.runModal()
             return
         }
-        a.messageText = "Delete \"\(title)\"?"
-        a.informativeText = "This can't be undone."
+        a.messageText = t("Delete \"{0}\"? This can't be undone.", title)
         a.alertStyle = .warning
-        a.addButton(withTitle: "Delete").hasDestructiveAction = true
-        a.addButton(withTitle: "Cancel")
-        if a.runModal() == .alertFirstButtonReturn { act("delete") }
+        a.addButton(withTitle: t("Delete")).hasDestructiveAction = true
+        a.addButton(withTitle: t("Cancel"))
+        if a.runModal() == .alertFirstButtonReturn {
+            open(nil)
+            act("delete")
+        }
     }
     func importDialog() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.message = "Choose PresenceLoop profiles or CustomRP presets (.tpp, .crp)"
+        p.message = "PresenceLoop, CustomRP (.tpp, .crp)"
         if p.runModal() == .OK { importFiles(p.urls) }
     }
     func importFiles(_ urls: [URL]) {
@@ -214,7 +257,8 @@ final class Core: ObservableObject {
             let name = u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "\n", with: " ")
             if text.flatMap({ send("import", 0, name + "\n" + $0) }) == nil {
                 let a = NSAlert()
-                a.messageText = "\(u.lastPathComponent) isn't a PresenceLoop or CustomRP profile."
+                a.messageText = u.lastPathComponent
+                a.informativeText = t("That file isn't a PresenceLoop or CustomRP status.")
                 a.runModal()
             }
         }

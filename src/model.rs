@@ -1,4 +1,5 @@
 //! Profiles and settings, plus reading and writing them. No Windows calls in here.
+use crate::lang::tr;
 
 /// Text fields of a profile. The discriminant is the index into `Profile::f`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -6,13 +7,13 @@
 pub enum F {
     Title, AppId, Name, Details, DetailsUrl, State, StateUrl, PartySize, PartyMax,
     LargeKey, LargeText, LargeUrl, SmallKey, SmallText, SmallUrl,
-    B1Text, B1Url, B2Text, B2Url, Start, End, Minutes, Programs, Hours, Days,
+    B1Text, B1Url, B2Text, B2Url, Start, End, Minutes, Programs, Hours, Days, Elapsed,
 }
-pub const F_KEYS: [&str; 25] = [
+pub const F_KEYS: [&str; 26] = [
     "title", "app_id", "name", "details", "details_url", "state", "state_url", "party_size", "party_max",
     "large_image", "large_text", "large_url", "small_image", "small_text", "small_url",
     "button1_text", "button1_url", "button2_text", "button2_url", "start", "end", "minutes",
-    "programs", "hours", "days",
+    "programs", "hours", "days", "elapsed",
 ];
 
 /// Drop-down choices of a profile.
@@ -23,17 +24,19 @@ pub const C_KEYS: [&str; 3] = ["type", "display", "time"];
 
 pub const TYPES: [&str; 4] = ["Playing", "Listening to", "Watching", "Competing in"];
 pub const TYPE_CODES: [u8; 4] = [0, 2, 3, 5];
-pub const DISPLAYS: [&str; 3] = ["Activity name", "Details", "State"];
+pub const DISPLAYS: [&str; 3] = ["Activity name", "First line", "Second line"];
 pub const DISPLAY_CODES: [u8; 3] = [0, 2, 1];
-pub const TIMES: [&str; 8] = [
-    "No timer", "Since connected to Discord", "Since PresenceLoop started", "Since this status was shown",
-    "My local time", "Custom start / end", "Countdown", "Looping progress bar",
+pub const TIMES: [&str; 9] = [
+    "No timer", "Since Discord opened", "Since PresenceLoop opened", "Since now", "My local time", "Since a date", "Countdown",
+    "Progress bar", "Any number I want",
 ];
+/// The order in which the timers are offered.
+pub const TIME_ORDER: [usize; 9] = [3, 5, 8, 6, 7, 4, 1, 2, 0];
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Profile {
     pub uid: u32,
-    pub f: [String; 25],
+    pub f: [String; 26],
     pub c: [usize; 3],
     pub rotate: bool,
 }
@@ -44,8 +47,14 @@ impl Profile {
     pub fn set(&mut self, f: F, v: &str) {
         self.f[f as usize] = v.to_string();
     }
+    /// What the list calls it: the name the user gave it, otherwise its own first words.
     pub fn title(&self) -> &str {
-        if self.t(F::Title).is_empty() { "Untitled" } else { self.t(F::Title) }
+        let order = if self.c[0] == 0 { [F::Title, F::Name, F::Details, F::State] } else { [F::Title, F::Details, F::Name, F::State] };
+        order.iter().map(|&f| self.t(f)).find(|t| !t.is_empty()).unwrap_or(tr("Empty status"))
+    }
+    /// The three lines people see on the card. Discord lays "Playing" out differently from the rest.
+    pub fn lines(&self) -> [F; 3] {
+        if self.c[0] == 0 { [F::Name, F::Details, F::State] } else { [F::Details, F::State, F::LargeText] }
     }
     pub fn has_rules(&self) -> bool {
         [F::Programs, F::Hours, F::Days].iter().any(|&f| !self.t(f).is_empty())
@@ -58,21 +67,71 @@ impl Profile {
 pub enum G { RotateSecs, IdleMinutes, RefreshSecs, HotkeyToggle, HotkeyNext }
 pub const G_KEYS: [&str; 5] = ["rotate_seconds", "idle_minutes", "refresh_seconds", "hotkey_toggle", "hotkey_next"];
 
-/// How long each profile stays up in the rotation.
-pub const EVERY: [(u64, &str); 9] = [
-    (15, "Every 15 s"), (30, "Every 30 s"), (60, "Every minute"), (120, "Every 2 min"), (300, "Every 5 min"),
-    (600, "Every 10 min"), (900, "Every 15 min"), (1800, "Every 30 min"), (3600, "Every hour"),
-];
+/// Steps of the - and + buttons for how long each status stays up; anything in between can be typed.
+pub const EVERY: [u64; 14] = [5, 10, 15, 30, 45, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400];
+pub const MIN_EVERY: u64 = 5;
+pub fn step_every(now: u64, up: bool) -> u64 {
+    if up { EVERY.iter().copied().find(|e| *e > now).unwrap_or(now) } else { EVERY.iter().rev().copied().find(|e| *e < now).unwrap_or(now) }
+}
+/// "45" (seconds), "90 s", "1m30", "5 min", "2h", "1:30" (minutes and seconds) or "627:17:36" to seconds.
+pub fn parse_span(s: &str) -> Option<u64> {
+    let s = s.trim().to_lowercase();
+    if s.contains(':') {
+        let v: Vec<u64> = s.split(':').map(|p| p.trim().parse().ok()).collect::<Option<_>>()?;
+        return match v[..] {
+            [m, s] if s < 60 && m < 1_000_000 => Some(m * 60 + s),
+            [h, m, s] if m < 60 && s < 60 && h < 1_000_000 => Some(h * 3600 + m * 60 + s),
+            _ => None,
+        };
+    }
+    let (mut total, mut last, mut n, mut unit, mut any) = (0u64, 1u64, String::new(), String::new(), false);
+    // A number without a unit counts in the next smaller unit: "1m30" is a minute and 30 seconds.
+    let mut flush = |n: &mut String, unit: &mut String| -> Option<()> {
+        if n.is_empty() {
+            return unit.trim().is_empty().then_some(());
+        }
+        let k = match unit.trim().chars().next() { Some('h') => 3600, Some('m') => 60, Some('s') => 1, None => if last == 3600 { 60 } else { 1 }, _ => return None };
+        total = total.checked_add(n.parse::<u64>().ok()?.checked_mul(k)?)?;
+        last = k;
+        any = true;
+        n.clear();
+        unit.clear();
+        Some(())
+    };
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            if !unit.trim().is_empty() {
+                flush(&mut n, &mut unit)?;
+            }
+            n.push(c);
+        } else {
+            unit.push(c);
+        }
+    }
+    flush(&mut n, &mut unit)?;
+    (any && total < 4_000_000_000).then_some(total)
+}
+/// Seconds as "45 s", "1 min", "1 min 30" or "2 h".
+pub fn show_span(s: u64) -> String {
+    match (s / 3600, s / 60 % 60, s % 60) {
+        (0, 0, s) => format!("{s} s"),
+        (0, m, 0) => format!("{m} min"),
+        (0, m, s) => format!("{m} min {s:02}"),
+        (h, 0, 0) => format!("{h} h"),
+        (h, m, _) => format!("{h} h {m:02}"),
+    }
+}
 
 /// Drop-down settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(usize)]
-pub enum S { Theme, Accent, Scale, Pipe }
-pub const S_KEYS: [&str; 4] = ["theme", "accent", "scale", "discord_client"];
-pub const THEMES: [&str; 3] = ["Same as Windows", "Dark", "Light"];
-pub const ACCENTS: [(&str, u32); 8] = [
+pub enum S { Theme, Accent, Scale, Pipe, Lang }
+pub const S_KEYS: [&str; 5] = ["theme", "accent", "scale", "discord_client", "language"];
+pub const THEMES: [&str; 3] = ["Same as the computer", "Dark", "Light"];
+pub const S_MAX: [usize; 5] = [THEMES.len(), ACCENTS.len(), SCALES.len(), PIPES.len(), crate::lang::NAMES.len() + 1];
+pub const ACCENTS: [(&str, u32); 9] = [
     ("Blue", 0x3B6FE0), ("Teal", 0x0C7C7E), ("Green", 0x27784B), ("Orange", 0xB04E14),
-    ("Red", 0xC93C4A), ("Pink", 0xC2428A), ("Purple", 0x7C54D0), ("Grey", 0x687080),
+    ("Red", 0xC93C4A), ("Pink", 0xC2428A), ("Purple", 0x7C54D0), ("Grey", 0x687080), ("Mint", 0x6FC795),
 ];
 pub const SCALES: [(&str, i32); 5] = [("90%", 90), ("100%", 100), ("115%", 115), ("130%", 130), ("150%", 150)];
 pub const PIPES: [&str; 5] = ["Automatic", "1st running", "2nd running", "3rd running", "4th running"];
@@ -80,37 +139,48 @@ pub const PIPES: [&str; 5] = ["Automatic", "1st running", "2nd running", "3rd ru
 /// On/off settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(usize)]
-pub enum T { Rotation, Shuffle, Startup, StartHidden, ShowOnLaunch, CloseToTray, TopMost, Updates }
-pub const T_KEYS: [&str; 8] = [
+pub enum T { Rotation, Shuffle, Startup, StartHidden, ShowOnLaunch, CloseToTray, TopMost, Updates, Pictures }
+pub const T_KEYS: [&str; 9] = [
     "rotation", "shuffle", "run_at_startup", "start_hidden", "show_on_launch", "close_to_tray", "always_on_top",
-    "check_updates",
+    "check_updates", "load_pictures",
 ];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Config {
     pub g: [String; 5],
-    pub s: [usize; 4],
-    pub t: [bool; 8],
+    pub s: [usize; 5],
+    pub t: [bool; 9],
     pub base: usize,
+    /// Pictures used before, newest first, offered again in the picture picker.
+    pub images: Vec<String>,
     pub profiles: Vec<Profile>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         let mut p = Profile { uid: 1, ..Default::default() };
-        p.set(F::Title, "My status");
-        p.c[C::Time as usize] = 1;
+        p.c = [1, 1, 3];
         Config {
             g: ["60".into(), String::new(), "30".into(), String::new(), String::new()],
-            s: [0, 0, 1, 0],
-            t: [false, false, false, false, true, true, false, true],
+            s: [0, 8, 1, 0, 0],
+            t: [false, false, false, false, true, true, false, true, true],
             base: 0,
+            images: vec![],
             profiles: vec![p],
         }
     }
 }
 
 impl Config {
+    /// Remembers a picture for the picker.
+    pub fn keep_image(&mut self, k: &str) {
+        let k = k.trim();
+        if k.is_empty() || k.contains('{') || k.chars().count() > 256 || self.images.iter().any(|i| i == k) {
+            return;
+        }
+        self.images.insert(0, k.to_string());
+        self.images.truncate(MAX_IMAGES);
+    }
     pub fn on(&self, t: T) -> bool {
         self.t[t as usize]
     }
@@ -168,6 +238,9 @@ pub fn write_config(c: &Config) -> String {
     for (k, v) in T_KEYS.iter().zip(&c.t) {
         out.push_str(&format!("{k}={}\n", *v as u8));
     }
+    for i in &c.images {
+        out.push_str(&format!("picture={}\n", escape(i)));
+    }
     out.push_str(&format!("active_profile={}\n\n", c.base));
     for p in &c.profiles {
         write_profile(&mut out, p);
@@ -176,12 +249,14 @@ pub fn write_config(c: &Config) -> String {
 }
 
 pub const MAX_PROFILES: usize = 500;
+pub const MAX_IMAGES: usize = 45;
 
 /// Lenient: unknown keys are ignored, bad values fall back to defaults.
 pub fn read_config(text: &str) -> Config {
     let mut c = Config::default();
     c.profiles.clear();
     let mut in_profile = false;
+    let mut old = true; // from version 1.0, which had no languages
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim_end_matches('\r');
         if line.trim() == "[profile]" {
@@ -210,9 +285,14 @@ pub fn read_config(text: &str) -> Config {
         } else if let Some(i) = G_KEYS.iter().position(|x| *x == k) {
             c.g[i] = unescape(v);
         } else if let Some(i) = S_KEYS.iter().position(|x| *x == k) {
-            c.s[i] = choice(v, [THEMES.len(), ACCENTS.len(), SCALES.len(), PIPES.len()][i]);
+            c.s[i] = choice(v, S_MAX[i]);
+            old &= i != S::Lang as usize;
         } else if let Some(i) = T_KEYS.iter().position(|x| *x == k) {
             c.t[i] = v == "1";
+        } else if k == "picture" {
+            if c.images.len() < MAX_IMAGES {
+                c.images.push(unescape(v));
+            }
         } else if k == "active_profile" {
             c.base = v.parse().unwrap_or(0);
         }
@@ -221,6 +301,18 @@ pub fn read_config(text: &str) -> Config {
         c.profiles = Config::default().profiles;
     }
     c.base = c.base.min(c.profiles.len() - 1);
+    if old {
+        // The old default colour gives way to the new one; a colour the user picked stays.
+        if c.s[S::Accent as usize] == 0 {
+            c.s[S::Accent as usize] = 8;
+        }
+        for i in 0..c.profiles.len() {
+            for f in [F::LargeKey, F::SmallKey] {
+                let k = c.profiles[i].t(f).to_string();
+                c.keep_image(&k);
+            }
+        }
+    }
     c
 }
 
@@ -303,12 +395,26 @@ mod tests {
         let mut c = Config::default();
         c.t[T::Shuffle as usize] = true;
         c.s[S::Accent as usize] = 6;
-        for i in 0..25 {
+        for i in 0..26 {
             c.profiles[0].f[i] = format!("v{i} = \\n back\\slash é🎮 [profile]");
         }
         c.profiles.push(Profile { uid: 2, rotate: true, c: [3, 2, 7], ..Default::default() });
         c.base = 1;
+        c.images = vec!["https://a.b/c.png".into(), "x = y".into()];
         assert_eq!(read_config(&write_config(&c)), c);
+    }
+    #[test]
+    fn spans() {
+        for (t, n) in [("45", 45), ("90 s", 90), ("1m30", 90), ("5 min", 300), ("2h", 7200), ("1h30", 5400), ("1:30", 90), ("627:17:36", 2_258_256), ("1 min 30", 90), ("1 h 05", 3900)] {
+            assert_eq!(parse_span(t), Some(n), "{t}");
+        }
+        for t in ["", "x", "5 x", "min", "1:99", "1:2:3:4", "-5", "99999999999999999999h"] {
+            assert_eq!(parse_span(t), None, "{t}");
+        }
+        for n in [5, 60, 90, 3600, 5400, 86_400] {
+            assert_eq!(parse_span(&show_span(n)), Some(n));
+        }
+        assert_eq!((step_every(60, true), step_every(5, false), step_every(61, false), step_every(99_999, true)), (120, 5, 60, 99_999));
     }
     #[test]
     fn config_garbage() {

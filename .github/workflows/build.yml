@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# The Discord application used when a status doesn't name its own. To change it, set DISCORD_APP_ID under
+# Settings > Secrets and variables > Actions, as a variable or a secret. Without it, the one in src/state.rs is used.
+env:
+  DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+
 jobs:
   windows:
     runs-on: windows-latest

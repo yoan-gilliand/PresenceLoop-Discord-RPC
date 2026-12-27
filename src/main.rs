@@ -4,6 +4,8 @@
 #[cfg(windows)]
 mod gfx;
 #[cfg(windows)]
+mod img;
+#[cfg(windows)]
 mod ui;
 
 fn main() {

@@ -1,9 +1,17 @@
 //! The window, the tray icon, and the glue between them and the rest.
 //!
+//! The window shows the user's Discord profile. Clicking a part of the card opens a bubble next to it
+//! with everything about that part, and changes go to Discord by themselves.
+//!
+//! `scene` lists every control that should exist right now; `layout` makes the real windows match it.
+//! They are standard buttons and text boxes with our own drawing, so Tab, Enter and screen readers work.
+//!
 //! Rule used throughout: `STATE` is only borrowed for short stretches that make no call which could
 //! send a window message, because such a message would re-enter this code.
 use crate::gfx::{Canvas, Icon};
-use presenceloop_core::live::{self, View};
+use crate::img::{self, Got};
+use presenceloop_core::lang::{self, tr as t, trf as tf};
+use presenceloop_core::live::{self, Local, View};
 use presenceloop_core::model::*;
 use presenceloop_core::state::{clock, St, Tone};
 use presenceloop_core::sys::{self, wide};
@@ -11,7 +19,6 @@ use presenceloop_core::{rpc, update};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -24,155 +31,398 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+// ---------------------------------------------------------------- what there is to click
+
+/// Identifies a control and says what it does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum A {
+    // The list of statuses and the automatic switching.
+    List, New, Loop, Less, Every, Longer,
+    // Around the card.
+    Settings, Power, Extra, Update,
+    // On the card: these open a bubble.
+    Verb, Big, Small, Line(u8), Timer, Btn(u8),
+    // In a bubble.
+    Close, Pic(u8), PicPage(bool), RemovePic, Symbol(u8), Live, Kind(u8), Time(u8), Preset(u16), Text(F), Date(D),
+    Program, Hours(bool), Day(u8), Shown, Duplicate, Delete,
+    // Settings.
+    Toggle(T), Set(S), Idle, Refresh, Key(G), Import, Folder,
+    /// Text that is only drawn.
+    Label,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum D { Start, End, From, To }
+
+/// Which bubble is open, if any.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Bub { No, Verb, Big, Small, Line(u8), Timer, Btn, Extra }
+
+#[derive(Clone, Copy, PartialEq)]
+enum Y {
+    /// Plain text that lights up under the mouse.
+    Text,
+    /// The same with a visible background; `Main` is the one in the accent colour.
+    Box, Main,
+    /// One of several choices in a bubble, or a round day.
+    Choice(bool), Day(bool),
+    /// A line of the settings: a switch, or a value to click on.
+    Switch(bool), Value,
+    Icon(Icon), Picture, Edit, Date, List,
+    Label { bold: bool, dim: bool, wrap: bool },
+}
+#[derive(Clone, PartialEq)]
+struct Node { a: A, x: i32, y: i32, w: i32, h: i32, style: Y, text: String, value: String }
+
 // ---------------------------------------------------------------- layout
 //
 // Every gap and size comes from the Fibonacci sequence: 3 5 8 13 21 34 55 89 144 233 377 610 987.
-// The window is 987 x 610 and the sidebar 233. Gaps are 8, 13 or 21; controls are 34 high.
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum B { Save, New, Insert, Portal, Folder, Import, Settings, Every, Shuffle, Update }
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum K {
-    Label,
-    Note,
-    Field(F),
-    Global(G),
-    Choice(C),
-    Setting(S),
-    Switch(T),
-    Power,
-    Button(B),
-    Tab(u8),
-    List,
-}
-
-/// `modes`: timer modes this control is for (bit per mode); 0 means always.
-struct Def { k: K, pages: u8, modes: u8, x: i32, y: i32, w: i32, h: i32, text: &'static str }
+// The window is 987 x 610, the sidebar 233 and the card 377.
 
 const W: i32 = 987;
 const H: i32 = 610;
 const SIDE: i32 = 233;
-const X0: i32 = SIDE + 21;
-const FULL: i32 = 433;
-const HALF: i32 = (FULL - 13) / 2;
-const X1: i32 = X0 + HALF + 13;
-const TOP: i32 = 76;
-const ROW: i32 = 21 + 34 + 13;
-const ALL: u8 = 0xFF;
-/// Pages 0 to 3 are the tabs of a profile; page 4 is the app's own settings.
-const TABS: [(&str, i32); 4] = [("Text", 55), ("Images and buttons", 144), ("Timer", 63), ("When to show", 110)];
-const SETTINGS: u8 = 4;
-const PROFILE_PAGES: u8 = 0b1111;
-const PREVIEW: (i32, i32, i32, i32) = (X0 + FULL + 21, 21, 258, 455);
-const CARD: (i32, i32, i32, i32) = (13, 440, 207, 102);
-const FOOTER: (i32, i32, i32, i32) = (X0, 542, 390, 60);
+const CX: i32 = SIDE + 34;
+const CY: i32 = 21;
+const CW: i32 = 377;
+const CH: i32 = 513;
+/// The activity inside the profile card.
+const AX: i32 = CX + 13;
+const AY: i32 = CY + 152;
+const AW: i32 = CW - 26;
+const BX: i32 = SIDE + 432;
+const BW: i32 = 290;
+const ROW: i32 = 62;
 const FIRST_ID: usize = 100;
-// Static-control styles missing from the bindings.
-const SS_NOPREFIX: u32 = 0x80;
-const SS_ENDELLIPSIS: u32 = 0x4000;
+const SYMBOLS: [&str; 12] = ["♡", "✧", "☆", "♪", "☾", "✿", "⸝⸝", "ツ", "∞", "→", "<3", ":3"];
+const WEEK: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const IDLE: [u32; 7] = [0, 5, 10, 15, 30, 60, 120];
+const REFRESH: [u32; 5] = [15, 30, 60, 120, 300];
 
-fn defs() -> &'static [Def] {
-    static D: OnceLock<Vec<Def>> = OnceLock::new();
-    D.get_or_init(|| {
-        use K::*;
-        let mut v: Vec<Def> = Vec::new();
-        let mut one = |k: K, pages: u8, x: i32, y: i32, w: i32, h: i32, text: &'static str| v.push(Def { k, pages, modes: 0, x, y, w, h, text });
-        one(List, ALL, 13, 68, 207, 359, "Profiles");
-        one(Button(B::New), ALL, 186, 21, 34, 34, "New or import");
-        one(Switch(T::Rotation), ALL, 26, 448, 184, 34, "Rotation");
-        one(Button(B::Every), ALL, 26, 487, 139, 34, "Time per profile");
-        one(Button(B::Shuffle), ALL, 173, 487, 34, 34, "Random order");
-        one(Button(B::Settings), ALL, 13, 555, 207, 34, "Settings");
-        let mut x = X0;
-        for (i, (t, w)) in TABS.iter().enumerate() {
-            one(Tab(i as u8), PROFILE_PAGES, x, 21, *w, 34, t);
-            x += w + 5;
-        }
-        // A label with its control under it. `r` is the row.
-        let mut row = |page: u8, modes: u8, r: i32, x: i32, w: i32, label: &'static str, k: K, hint: &'static str| {
-            let y = TOP + r * ROW;
-            v.push(Def { k: Label, pages: 1 << page, modes, x, y, w, h: 21, text: label });
-            v.push(Def { k, pages: 1 << page, modes, x, y: y + 21, w, h: 34, text: hint });
-        };
-        row(0, 0, 0, X0, HALF, "Profile name", Field(F::Title), "Only you see this");
-        row(0, 0, 0, X1, HALF, "Discord Application ID", Field(F::AppId), "Numbers only");
-        row(0, 0, 1, X0, HALF, "Activity type", Choice(C::Type), "");
-        row(0, 0, 1, X1, HALF, "Member list shows", Choice(C::Display), "");
-        row(0, 0, 2, X0, FULL, "Activity name", Field(F::Name), "Blank uses your application's name");
-        row(0, 0, 3, X0, HALF, "Details", Field(F::Details), "First line");
-        row(0, 0, 3, X1, HALF, "Details link", Field(F::DetailsUrl), "Optional web link");
-        row(0, 0, 4, X0, HALF, "State", Field(F::State), "Second line");
-        row(0, 0, 4, X1, HALF, "State link", Field(F::StateUrl), "Optional web link");
-        row(0, 0, 5, X0, HALF, "Party size", Field(F::PartySize), "e.g. 2");
-        row(0, 0, 5, X1, HALF, "Party limit", Field(F::PartyMax), "e.g. 5");
-        row(1, 0, 0, X0, FULL, "Large image", Field(F::LargeKey), "Uploaded image name, or a web link");
-        row(1, 0, 1, X0, HALF, "Text on hover", Field(F::LargeText), "Optional");
-        row(1, 0, 1, X1, HALF, "Link when clicked", Field(F::LargeUrl), "Optional web link");
-        row(1, 0, 2, X0, FULL, "Small image", Field(F::SmallKey), "Uploaded image name, or a web link");
-        row(1, 0, 3, X0, HALF, "Text on hover", Field(F::SmallText), "Optional");
-        row(1, 0, 3, X1, HALF, "Link when clicked", Field(F::SmallUrl), "Optional web link");
-        row(1, 0, 4, X0, HALF, "Button 1 text", Field(F::B1Text), "Up to 31 characters");
-        row(1, 0, 4, X1, HALF, "Button 1 link", Field(F::B1Url), "Web link");
-        row(1, 0, 5, X0, HALF, "Button 2 text", Field(F::B2Text), "Up to 31 characters");
-        row(1, 0, 5, X1, HALF, "Button 2 link", Field(F::B2Url), "Web link");
-        row(2, 0, 0, X0, FULL, "Timer", Choice(C::Time), "");
-        row(2, 1 << 5, 1, X0, HALF, "Start", Field(F::Start), "2026-12-31 18:30");
-        row(2, 1 << 5, 1, X1, HALF, "End", Field(F::End), "2026-12-31 23:59");
-        row(2, 0b1100_0000, 1, X0, HALF, "Minutes", Field(F::Minutes), "e.g. 25");
-        row(3, 0, 0, X0, FULL, "While one of these programs is running", Field(F::Programs), "e.g. blender.exe, code.exe");
-        row(3, 0, 1, X0, HALF, "At these hours", Field(F::Hours), "e.g. 09:00-17:00");
-        row(3, 0, 1, X1, HALF, "On these days", Field(F::Days), "e.g. Mon-Fri");
-        row(4, 0, 0, X0, HALF, "Theme", Setting(S::Theme), "");
-        row(4, 0, 0, X1, HALF, "Accent colour", Setting(S::Accent), "");
-        row(4, 0, 1, X0, HALF, "Interface size", Setting(S::Scale), "");
-        row(4, 0, 1, X1, HALF, "Discord app to use", Setting(S::Pipe), "");
-        row(4, 0, 2, X0, HALF, "Refresh live text (seconds)", Global(G::RefreshSecs), "30");
-        row(4, 0, 2, X1, HALF, "Hide when away (minutes)", Global(G::IdleMinutes), "Blank means never");
-        row(4, 0, 3, X0, HALF, "Shortcut: status on / off", Global(G::HotkeyToggle), "e.g. Ctrl+Alt+H");
-        row(4, 0, 3, X1, HALF, "Shortcut: next profile", Global(G::HotkeyNext), "e.g. Ctrl+Alt+N");
-        let mut some = |k: K, pages: u8, modes: u8, x: i32, y: i32, w: i32, h: i32, text: &'static str| v.push(Def { k, pages, modes, x, y, w, h, text });
-        let last = TOP + 6 * ROW;
-        some(Button(B::Insert), 0b11, 0, X0, last, HALF, 34, "Insert live text");
-        some(Button(B::Portal), 0b01, 0, X1, last, HALF, 34, "Get an Application ID");
-        some(Note, 0b10, 0, X1, last, HALF, 34, "Images are uploaded in your Discord application, under Art Assets.");
-        some(Note, 0b100, 1 << 5, X0, TOP + 2 * ROW, FULL, 34, "Your local time. Either one can be left blank.");
-        some(Note, 0b100, 0b1100_0000, X0, TOP + 2 * ROW, FULL, 34, "Discord shows a progress bar for Listening and Watching.");
-        some(Note, 0b1000, 0, X0, TOP + 2 * ROW, FULL, 55, "Shows this profile by itself when everything filled in here is true. If several match, the highest in the list wins.");
-        for (i, (t, s)) in [
-            (T::Startup, "Start with Windows"), (T::StartHidden, "Start in the tray"), (T::ShowOnLaunch, "Show status on launch"),
-            (T::CloseToTray, "Close hides to tray"), (T::TopMost, "Keep window on top"), (T::Updates, "Check for updates"),
-        ].iter().enumerate() {
-            let i = i as i32;
-            some(Switch(*t), 1 << SETTINGS, 0, if i % 2 == 0 { X0 } else { X1 }, TOP + 4 * ROW + i / 2 * 42, HALF + 3, 34, s);
-        }
-        some(Button(B::Folder), 1 << SETTINGS, 0, X0, last, HALF, 34, "Open settings folder");
-        some(Button(B::Import), 1 << SETTINGS, 0, X1, last, HALF, 34, "Import a profile");
-        some(Button(B::Update), ALL, 0, X0 + FULL + 21, last, 258, 34, "Update");
-        some(Power, ALL, 0, 665, 555, 144, 34, "Show status");
-        some(Button(B::Save), ALL, 0, 822, 555, 144, 34, "Save and show");
-        v
-    })
+/// The parts of the window's state that aren't worth keeping between runs.
+#[derive(Clone, Copy)]
+struct Ui { page: bool, bub: Bub, pics: usize, rec: Option<G> }
+
+fn loop_height(s: &St) -> i32 {
+    if s.cfg.on(T::Rotation) { 144 } else { 98 }
 }
-fn find(k: K) -> usize {
-    defs().iter().position(|d| d.k == k).unwrap_or(0)
+/// Bottom of the activity, below which problems are explained.
+fn card_end(s: &St) -> i32 {
+    AY + 173 + buttons(s).len().max(1) as i32 * 42 + 5
+}
+fn buttons(s: &St) -> Vec<String> {
+    [F::B1Text, F::B2Text].iter().map(|&f| s.draft.t(f).to_string()).filter(|b| !b.is_empty()).collect()
+}
+/// "09:00-17:00" as two times; None when it is blank or something more elaborate.
+fn range(s: &str) -> Option<(Local, Local)> {
+    let (a, b) = s.split_once('-')?;
+    let f = |t: &str| {
+        let t = t.trim();
+        live::parse_date(&format!("2000-01-01 {}", if t.contains(':') { t.to_string() } else { format!("{t}:00") }))
+    };
+    Some((f(a)?, f(b)?))
+}
+fn day_on(s: &str, day: usize) -> bool {
+    s.trim().is_empty() || live::days_match(s, &Local { wd: (day as u32 + 1) % 7, ..Default::default() })
+}
+
+/// The settings page: columns of titled groups of lines.
+fn groups(s: &St, ui: &Ui) -> [Vec<(&'static str, Vec<(A, &'static str, String)>)>; 2] {
+    let no = String::new;
+    let set = |x: S| t(options(x)[s.cfg.s[x as usize]]).to_string();
+    let minutes = s.cfg.number(G::IdleMinutes, 0, 0, 100_000);
+    let key = |g: G| {
+        let k = s.cfg.g[g as usize].trim();
+        if ui.rec == Some(g) { t("Press the keys").to_string() } else if k.is_empty() { t("None").to_string() } else { k.to_string() }
+    };
+    let sw = |x: T, l: &'static str| (A::Toggle(x), l, no());
+    [
+        vec![
+            ("Starting up", vec![sw(T::Startup, "Start with the computer"), sw(T::StartHidden, "Open in the background"), sw(T::ShowOnLaunch, "Go live right away"),
+                sw(T::CloseToTray, "Keep running when closed"), sw(T::Updates, "Check for updates")]),
+            ("Shortcuts", vec![(A::Key(G::HotkeyToggle), "Hide or show my status", key(G::HotkeyToggle)), (A::Key(G::HotkeyNext), "Next status", key(G::HotkeyNext))]),
+            ("Backup", vec![(A::Import, "Import statuses", t("Choose a file").into()), (A::Folder, "Settings folder", t("Open").into())]),
+        ],
+        vec![
+            ("Look", vec![(A::Set(S::Theme), "Theme", set(S::Theme)), (A::Set(S::Accent), "Accent colour", set(S::Accent)), (A::Set(S::Lang), "Language", set(S::Lang)),
+                (A::Set(S::Scale), "Size", set(S::Scale)), sw(T::TopMost, "Always on top")]),
+            ("Discord", vec![(A::Set(S::Pipe), "Which Discord", set(S::Pipe)),
+                (A::Idle, "Hide when I'm away", if minutes == 0 { t("Never").into() } else { tf("After {0} min", &[&minutes.to_string()]) }),
+                (A::Refresh, "Refresh live text", tf("Every {0} s", &[&(s.refresh_ms() / 1000).to_string()])),
+                sw(T::Pictures, "Load pictures"), sw(T::Shuffle, "Switch in random order")]),
+        ],
+    ]
+}
+const GROUP_ROW: i32 = 36;
+fn group_boxes(s: &St, ui: &Ui) -> Vec<(i32, i32, i32, &'static str, Vec<(A, &'static str, String)>)> {
+    let mut out = Vec::new();
+    for (c, col) in groups(s, ui).into_iter().enumerate() {
+        let mut y = 68;
+        for (title, rows) in col {
+            let h = 34 + rows.len() as i32 * GROUP_ROW;
+            out.push((SIDE + 21 + c as i32 * 362, y, h, title, rows));
+            y += h + 13;
+        }
+    }
+    out
+}
+
+/// Everything in the open bubble, with `y` counted from the bubble's top, and its height.
+fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
+    let mut v: Vec<Node> = Vec::new();
+    let (ix, iw) = (BX + 13, BW - 26);
+    let mut y = 55;
+    let node = |a: A, x: i32, y: i32, w: i32, h: i32, style: Y, text: &str| Node { a, x, y, w, h, style, text: text.into(), value: String::new() };
+    let small = Y::Label { bold: false, dim: true, wrap: false };
+    let plain = Y::Label { bold: false, dim: false, wrap: false };
+    let title = match ui.bub {
+        Bub::No => return ("", v, 0),
+        Bub::Verb => {
+            for (i, k) in TYPES.iter().enumerate() {
+                v.push(node(A::Kind(i as u8), ix, y, iw, 34, Y::Choice(s.draft.c[0] == i), t(k)));
+                y += 36;
+            }
+            if s.draft.c[0] != 0 {
+                y += 5;
+                v.push(node(A::Text(F::Name), ix, y, iw, 34, Y::Edit, t("anything")));
+                y += 42;
+            }
+            "What are you doing?"
+        }
+        Bub::Big | Bub::Small => {
+            let big = ui.bub == Bub::Big;
+            let all = gallery(s);
+            let pages = all.len().div_ceil(9).max(1);
+            let page = ui.pics.min(pages - 1);
+            if pages > 1 {
+                v.push(node(A::PicPage(false), BX + BW - 110, 13, 30, 30, Y::Icon(Icon::Left), t("Previous")));
+                v.push(node(A::PicPage(true), BX + BW - 80, 13, 30, 30, Y::Icon(Icon::Right), t("Next")));
+            }
+            let here = all.iter().skip(page * 9).take(9).count() as i32;
+            for i in 0..here {
+                v.push(node(A::Pic(i as u8), ix + i % 3 * 91, y + i / 3 * 91, 82, 82, Y::Picture, &all[page * 9 + i as usize]));
+            }
+            if here == 0 {
+                v.push(node(A::Label, ix, y, iw, 34, Y::Label { bold: false, dim: true, wrap: true }, t("The pictures you use will show up here.")));
+                y += 42;
+            }
+            y += (here + 2) / 3 * 91 + if here > 0 { 4 } else { 0 };
+            let (key, text, link) = if big { (F::LargeKey, F::LargeText, F::LargeUrl) } else { (F::SmallKey, F::SmallText, F::SmallUrl) };
+            v.push(node(A::Text(key), ix, y, iw, 34, Y::Edit, t("Paste an image or GIF link")));
+            y += 42;
+            if !s.draft.t(key).is_empty() {
+                if !big || !s.draft.lines().contains(&F::LargeText) {
+                    v.push(node(A::Text(text), ix, y, iw, 34, Y::Edit, t("Text on hover")));
+                    y += 42;
+                }
+                v.push(node(A::Text(link), ix, y, iw - 97, 34, Y::Edit, t("Link when clicked")));
+                v.push(node(A::RemovePic, ix + iw - 89, y, 89, 34, Y::Box, t("Remove")));
+                y += 42;
+            }
+            if big { "Pick a picture" } else { "Pick a small picture" }
+        }
+        Bub::Line(n) => {
+            for (i, k) in SYMBOLS.iter().enumerate() {
+                let i = i as i32;
+                v.push(node(A::Symbol(i as u8), ix + i % 6 * 45, y + i / 6 * 42, 39, 38, Y::Box, k));
+            }
+            y += 89;
+            v.push(node(A::Live, ix, y, iw, 34, Y::Box, t("Insert live text")));
+            y += 42;
+            let link = match s.draft.lines()[n as usize % 3] { F::Details => Some(F::DetailsUrl), F::State => Some(F::StateUrl), _ => None };
+            if let Some(f) = link {
+                v.push(node(A::Text(f), ix, y, iw, 34, Y::Edit, t("Link when clicked")));
+                y += 42;
+            }
+            "Type on your card"
+        }
+        Bub::Timer => {
+            for k in TIME_ORDER {
+                v.push(node(A::Time(k as u8), ix, y, iw, 30, Y::Choice(s.draft.c[2] == k), t(TIMES[k])));
+                y += 32;
+            }
+            y += 8;
+            match s.draft.c[2] {
+                5 => for (d, l) in [(D::Start, "Start"), (D::End, "End")] {
+                    v.push(node(A::Label, ix, y, 72, 34, plain, t(l)));
+                    v.push(node(A::Date(d), ix + 80, y, iw - 80, 34, Y::Date, t(l)));
+                    y += 42;
+                },
+                6 | 7 => {
+                    v.push(node(A::Text(F::Minutes), ix, y, 63, 34, Y::Edit, t("Minutes")));
+                    for (i, m) in [5, 25, 60, 90].iter().enumerate() {
+                        v.push(node(A::Preset(*m), ix + 71 + i as i32 * 49, y, 46, 34, Y::Box, &m.to_string()));
+                    }
+                    y += 42;
+                }
+                8 => {
+                    v.push(node(A::Label, ix, y, iw, 21, small, t("Hours : minutes : seconds")));
+                    v.push(node(A::Text(F::Elapsed), ix, y + 21, iw, 34, Y::Edit, "627:17:36"));
+                    y += 63;
+                }
+                _ => {}
+            }
+            "Timer"
+        }
+        Bub::Btn => {
+            for (a, b) in [(F::B1Text, F::B1Url), (F::B2Text, F::B2Url)] {
+                if b == F::B2Url && s.draft.t(F::B1Text).is_empty() && s.draft.t(F::B2Text).is_empty() {
+                    break;
+                }
+                v.push(node(A::Text(a), ix, y, iw, 34, Y::Edit, t("Button text")));
+                v.push(node(A::Text(b), ix, y + 39, iw, 34, Y::Edit, "https://"));
+                y += 86;
+            }
+            v.push(node(A::Label, ix, y, iw, 34, Y::Label { bold: false, dim: true, wrap: true }, t("Discord hides your own buttons from you. Your friends do see them.")));
+            y += 39;
+            "Buttons"
+        }
+        Bub::Extra => {
+            let d = &s.draft;
+            v.push(node(A::Label, ix, y - 5, iw, 21, Y::Label { bold: true, dim: false, wrap: false }, t("Show it by itself")));
+            y += 21;
+            let right = |a: A, y: i32, text: &str| node(a, ix + 140, y, iw - 140, 34, Y::Box, text);
+            v.push(node(A::Label, ix, y, 137, 34, plain, t("With this app")));
+            v.push(right(A::Program, y, if d.t(F::Programs).is_empty() { t("Choose") } else { d.t(F::Programs) }));
+            y += 39;
+            v.push(node(A::Label, ix, y, 60, 34, plain, t("Between")));
+            if d.t(F::Hours).is_empty() {
+                v.push(right(A::Hours(true), y, t("Any time")));
+            } else {
+                if range(d.t(F::Hours)).is_some() {
+                    v.push(node(A::Date(D::From), ix + 76, y, 72, 34, Y::Date, t("Start")));
+                    v.push(node(A::Date(D::To), ix + 156, y, 72, 34, Y::Date, t("End")));
+                } else {
+                    v.push(node(A::Text(F::Hours), ix + 76, y, 152, 34, Y::Edit, "09:00-17:00"));
+                }
+                v.push(node(A::Hours(false), ix + iw - 30, y, 30, 34, Y::Icon(Icon::Close), t("Any time")));
+            }
+            y += 42;
+            for (i, n) in WEEK.iter().enumerate() {
+                v.push(node(A::Day(i as u8), ix + i as i32 * 38, y, 34, 34, Y::Day(day_on(d.t(F::Days), i)), t(n)));
+            }
+            y += 55;
+            for (l, a) in [("Under your name", A::Shown), ("Group size", A::Label), ("Name in the list", A::Text(F::Title)), ("Discord app ID", A::Text(F::AppId))] {
+                v.push(node(A::Label, ix, y, 137, 34, plain, t(l)));
+                match a {
+                    A::Shown => v.push(right(a, y, t(DISPLAYS[d.c[1]]))),
+                    A::Label => {
+                        v.push(node(A::Text(F::PartySize), ix + 140, y, 51, 34, Y::Edit, "2"));
+                        v.push(node(A::Label, ix + 191, y, 22, 34, plain, " / "));
+                        v.push(node(A::Text(F::PartyMax), ix + 213, y, 51, 34, Y::Edit, "5"));
+                    }
+                    _ => v.push(node(a, ix + 140, y, iw - 140, 34, Y::Edit, if a == A::Text(F::AppId) { t("Built in") } else { t("Automatic") })),
+                }
+                y += 39;
+            }
+            y += 3;
+            v.push(node(A::Duplicate, ix, y, 128, 34, Y::Box, t("Duplicate")));
+            v.push(node(A::Delete, ix + 136, y, 128, 34, Y::Box, t("Delete")));
+            y += 39;
+            "More options"
+        }
+    };
+    v.push(node(A::Close, BX + BW - 42, 11, 34, 34, Y::Icon(Icon::Close), t("Close")));
+    (title, v, y + 5)
+}
+/// Pictures to offer: those used before, then those uploaded to the Discord application.
+fn gallery(s: &St) -> Vec<String> {
+    let mut v: Vec<String> = s.cfg.images.iter().filter(|i| i.contains("://")).cloned().collect();
+    v.extend(img::uploaded(St::app_id(&s.draft)).into_iter().map(|a| a.0));
+    v
+}
+/// Height, in the window, of what the bubble points at.
+fn target(s: &St, b: Bub) -> i32 {
+    match b {
+        Bub::Verb => AY + 21,
+        Bub::Big => AY + 97,
+        Bub::Small => AY + 139,
+        Bub::Line(n) => AY + 55 + n as i32 * 27,
+        Bub::Timer => AY + 137,
+        Bub::Btn => AY + 173 + 17 + (buttons(s).len() as i32 - 1).max(0) * 21,
+        _ => CY + CH + 38,
+    }
+}
+fn bubble_top(s: &St, ui: &Ui, h: i32) -> i32 {
+    (target(s, ui.bub) - 97).min(H - 13 - h).max(63)
+}
+
+/// Every control that should be there now, in the order Tab visits them.
+fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
+    let mut v: Vec<Node> = Vec::new();
+    let mut add = |a: A, x: i32, y: i32, w: i32, h: i32, style: Y, text: &str| v.push(Node { a, x, y, w, h, style, text: text.into(), value: String::new() });
+    let lh = loop_height(s);
+    let ly = H - 13 - lh;
+    let list = (s.cfg.profiles.len() as i32 * ROW).min((ly - 21 - 55) / ROW * ROW);
+    add(A::List, 13, 21, 207, list, Y::List, t("Your statuses"));
+    add(A::New, 13, 21 + list, 207, 42, Y::Text, t("New status"));
+    add(A::Loop, 26, ly + 13, 184, 26, Y::Switch(s.cfg.on(T::Rotation)), t("Auto-switch"));
+    if s.cfg.on(T::Rotation) {
+        add(A::Less, 26, ly + 97, 34, 34, Y::Icon(Icon::Minus), t("Less time"));
+        add(A::Every, 60, ly + 97, 113, 34, Y::Edit, t("Time for each"));
+        add(A::Longer, 173, ly + 97, 34, 34, Y::Icon(Icon::Plus), t("More time"));
+    }
+    let label = t(if ui.page { "Done" } else { "Settings" });
+    let sw = wide(label) + 47;
+    add(A::Settings, W - 21 - sw, 21, sw, 34, Y::Box, label);
+    if ui.page {
+        for (x, y, _, _, rows) in group_boxes(s, ui) {
+            for (i, (a, l, value)) in rows.into_iter().enumerate() {
+                let style = if let A::Toggle(x) = a { Y::Switch(s.cfg.on(x)) } else { Y::Value };
+                v.push(Node { a, x: x + 8, y: y + 29 + i as i32 * GROUP_ROW, w: 349 - 16, h: GROUP_ROW, style, text: t(l).into(), value });
+            }
+        }
+        if update_label().is_some() {
+            let l = update_label().unwrap_or_default();
+            v.push(Node { a: A::Update, x: W - 21 - 262, y: H - 47, w: 262, h: 34, style: Y::Main, text: l, value: String::new() });
+        }
+        return v;
+    }
+    add(A::Verb, AX + 8, AY + 8, AW - 16, 26, Y::Text, "");
+    // The small picture comes first so that it lies on top of the big one.
+    add(A::Small, AX + 89, AY + 118, 42, 42, Y::Picture, t("Small picture"));
+    add(A::Big, AX + 13, AY + 42, 110, 110, Y::Picture, t("Picture"));
+    for i in 0..3u8 {
+        add(A::Line(i), AX + 136, AY + 42 + i as i32 * 27, AW - 144, 27, Y::Edit, t(["+ first line", "+ second line", "+ third line"][i as usize]));
+    }
+    add(A::Timer, AX + 136, AY + 123, AW - 144, 27, Y::Text, t("Timer"));
+    let b = buttons(s);
+    for i in 0..b.len().max(1) {
+        add(A::Btn(i as u8), AX + 13, AY + 173 + i as i32 * 42, AW - 26, 34, Y::Box, b.get(i).map_or(t("+ add a button"), |b| b));
+    }
+    let showing = s.on && s.active == Some(s.sel);
+    let (p, x) = (t(if showing { "Hide" } else { "Show" }), t("More options"));
+    let (pw, xw) = (wide(p) + 26, wide(x) + 26);
+    let right = CX + CW;
+    add(A::Extra, right - pw - 8 - xw, CY + CH + 21, xw, 34, Y::Box, x);
+    add(A::Power, right - pw, CY + CH + 21, pw, 34, if showing { Y::Box } else { Y::Main }, p);
+    if ui.bub != Bub::No {
+        let (_, nodes, h) = bubble(s, ui);
+        let top = bubble_top(s, ui, h);
+        v.extend(nodes.into_iter().map(|n| Node { y: n.y + top, ..n }));
+    } else if let Some(l) = update_label() {
+        add(A::Update, BX + 13, H - 47, 262, 34, Y::Main, &l);
+    }
+    v
 }
 
 // ---------------------------------------------------------------- state
 
 thread_local! {
     static STATE: RefCell<Option<St>> = const { RefCell::new(None) };
+    static UI: Cell<Ui> = const { Cell::new(Ui { page: false, bub: Bub::No, pics: 0, rec: None }) };
     static LOADING: Cell<bool> = const { Cell::new(false) };
     static SCALE: Cell<i32> = const { Cell::new(9600) };
     static DPI: Cell<i32> = const { Cell::new(96) };
-    static FONTS: Cell<[isize; 4]> = const { Cell::new([0; 4]) };
+    static FONTS: Cell<[isize; 5]> = const { Cell::new([0; 5]) };
     /// The control under the mouse, and in the list: row, zone and an ongoing drag.
     static HOT: Cell<usize> = const { Cell::new(usize::MAX) };
-    static ROWHOT: Cell<(i32, Zone)> = const { Cell::new((-1, Zone::None)) };
+    static ROWHOT: Cell<(i32, bool)> = const { Cell::new((-1, false)) };
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
     static LISTPROC: Cell<isize> = const { Cell::new(0) };
     static PAL: Cell<Pal> = const { Cell::new(DARK) };
-    static CONTROLS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    /// Every control made so far, and which of them the window shows now.
+    static CONTROLS: RefCell<Vec<(A, HWND)>> = const { RefCell::new(Vec::new()) };
+    static NODES: RefCell<Vec<Node>> = const { RefCell::new(Vec::new()) };
     static MAIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static TASKBAR: Cell<u32> = const { Cell::new(0) };
 }
@@ -180,8 +430,17 @@ thread_local! {
 fn st<R>(f: impl FnOnce(&mut St) -> R) -> Option<R> {
     STATE.with(|s| s.try_borrow_mut().ok().and_then(|mut s| s.as_mut().map(f)))
 }
-fn ctl(i: usize) -> HWND {
-    CONTROLS.with(|c| c.borrow().get(i).copied().unwrap_or(null_mut()))
+fn ui() -> Ui {
+    UI.with(|u| u.get())
+}
+fn ctl(a: A) -> HWND {
+    CONTROLS.with(|c| c.borrow().iter().find(|c| c.0 == a).map_or(null_mut(), |c| c.1))
+}
+fn action(id: usize) -> Option<A> {
+    CONTROLS.with(|c| c.borrow().get(id.wrapping_sub(FIRST_ID)).map(|c| c.0))
+}
+fn node(a: A) -> Option<Node> {
+    NODES.with(|n| n.borrow().iter().find(|n| n.a == a).cloned())
 }
 fn main_wnd() -> HWND {
     MAIN.with(|m| m.get())
@@ -200,16 +459,46 @@ fn rc(x: i32, y: i32, w: i32, h: i32) -> RECT {
 // ---------------------------------------------------------------- drawing
 
 #[derive(Clone, Copy)]
-struct Pal { bg: u32, side: u32, field: u32, hover: u32, line: u32, text: u32, dim: u32, card: u32, accent: u32, dark: bool }
-const DARK: Pal = Pal { bg: 0x1C1D22, side: 0x15161A, field: 0x25272E, hover: 0x30333C, line: 0x3A3D48, text: 0xEEEFF2, dim: 0xA3A7B3, card: 0x202228, accent: 0x3B6FE0, dark: true };
-const LIGHT: Pal = Pal { bg: 0xFFFFFF, side: 0xF3F4F7, field: 0xFFFFFF, hover: 0xE9EBF0, line: 0xCBCFD8, text: 0x1B1D22, dim: 0x5A606D, card: 0xFFFFFF, accent: 0x3B6FE0, dark: false };
-const GREEN: u32 = 0x3BA55D;
+struct Pal { bg: u32, side: u32, panel: u32, card: u32, hover: u32, line: u32, text: u32, dim: u32, accent: u32, dark: bool }
+const DARK: Pal = Pal { bg: 0x161616, side: 0x0F0F0F, panel: 0x202020, card: 0x2C2C2C, hover: 0x3A3A3A, line: 0x5A5A5A, text: 0xF2F2F2, dim: 0xB0B0B0, accent: 0x6FC795, dark: true };
+const LIGHT: Pal = Pal { bg: 0xEDEDED, side: 0xE2E2E2, panel: 0xFAFAFA, card: 0xEFEFEF, hover: 0xD6D6D6, line: 0xA8A8A8, text: 0x161616, dim: 0x595959, accent: 0x6FC795, dark: false };
+/// Bubbles are light in both themes, which sets them apart and suits Windows' own date boxes.
+const PAPER: Pal = Pal { bg: 0xF6F6F6, side: 0xF6F6F6, panel: 0xF6F6F6, card: 0xE6E6E6, hover: 0xD8D8D8, line: 0x8A8A8A, text: 0x161616, dim: 0x595959, accent: 0x161616, dark: false };
 const AMBER: u32 = 0xD9A021;
+const RED: u32 = 0xE0525E;
 
 const BODY: usize = 0;
 const BOLD: usize = 1;
 const SMALL: usize = 2;
 const TITLE: usize = 3;
+const BIG: usize = 4;
+
+/// Black or white, whichever reads better on `c`.
+fn on_colour(c: u32) -> u32 {
+    if (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255) > 1350 { 0x161616 } else { 0xFFFFFF }
+}
+/// The accent colour for text: brighter on dark, darker on light.
+fn accent_ink(p: &Pal) -> u32 {
+    let f = |s: u32| {
+        let v = p.accent >> s & 255;
+        (if p.dark { v + (255 - v) / 4 } else { v * 9 / 20 }) << s
+    };
+    f(16) | f(8) | f(0)
+}
+/// Is this control part of the bubble?
+fn in_bubble(n: &Node) -> bool {
+    n.x >= BX && !matches!(n.a, A::Settings | A::Update) && !ui().page
+}
+fn behind(n: &Node, p: &Pal) -> u32 {
+    match n.a {
+        A::List | A::New => p.side,
+        A::Loop | A::Less | A::Every | A::Longer => if p.dark { 0x1C1C1C } else { p.panel },
+        A::Verb | A::Small | A::Big | A::Line(_) | A::Timer | A::Btn(_) => p.card,
+        A::Toggle(_) | A::Set(_) | A::Idle | A::Refresh | A::Key(_) | A::Import | A::Folder => p.panel,
+        _ if in_bubble(n) => PAPER.bg,
+        _ => p.bg,
+    }
+}
 
 fn bgr(c: u32) -> COLORREF {
     (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16
@@ -249,74 +538,26 @@ fn text(dc: HDC, s: &str, r: RECT, f: usize, c: u32, flags: u32) {
 }
 const LINE: u32 = DT_SINGLELINE | DT_VCENTER;
 
-/// The card on the right: roughly what other people will see.
-fn draw_preview(c: &mut Canvas, v: &View, p: &Pal, now: i64) {
-    let (x, y, w, _) = PREVIEW;
+/// The picture for `key`, unless the user switched pictures off.
+fn picture(app: &str, key: &str) -> Got {
+    if st(|s| s.cfg.on(T::Pictures)).unwrap_or(false) { img::find(app, key) } else { Got::Failed }
+}
+/// A picture, or what to show in its place.
+fn draw_picture(c: &mut Canvas, r: RECT, rad: f32, app: &str, key: &str, p: &Pal, hot: bool) {
     let u = unit();
-    text(c.dc, "Preview", rc(x, y, w, 34), BOLD, p.text, LINE);
-    let shown_name = if v.name.is_empty() { "Your application's name" } else { &v.name };
-    let has_time = v.start.is_some() || v.end.is_some();
-    let bar = v.start.is_some() && v.end.is_some() && (v.kind == 1 || v.kind == 2);
-    let lines = 1 + !v.details.is_empty() as i32 + !v.state.is_empty() as i32 + has_time as i32;
-    let body = (lines * 21).max(55) + if bar { 8 } else { 0 };
-    let h = 13 + 21 + 8 + body + v.buttons.len() as i32 * 42 + 13;
-    c.boxed(rc(x, TOP, w, h), 13.0 * u, p.card, p.line, u.max(1.0));
-    let head = if v.kind == 0 { "Playing".to_string() } else { format!("{} {shown_name}", TYPES[v.kind.min(3)]) };
-    text(c.dc, &head, rc(x + 13, TOP + 13, w - 26, 21), SMALL, p.dim, LINE);
-    let iy = TOP + 42;
-    c.round(rc(x + 13, iy, 55, 55), 8.0 * u, p.hover);
-    let short = |k: &str| k.rsplit('/').next().unwrap_or(k).split('?').next().unwrap_or("").to_string();
-    let label = if v.large[0].is_empty() { "Image".into() } else { short(&v.large[0]) };
-    text(c.dc, &label, rc(x + 16, iy, 49, 55), SMALL, p.dim, LINE | DT_CENTER);
-    if !v.small[0].is_empty() && !v.large[0].is_empty() {
-        let (dx, dy) = ((x + 63) as f32 * u, (iy + 50) as f32 * u);
-        c.dot(dx, dy, 11.0 * u, p.card);
-        c.dot(dx, dy, 8.0 * u, p.accent);
-    }
-    let (tx, tw) = (x + 81, w - 94);
-    let mut ty = iy;
-    text(c.dc, shown_name, rc(tx, ty, tw, 21), BOLD, p.text, LINE);
-    ty += 21;
-    if !v.details.is_empty() {
-        text(c.dc, &v.details, rc(tx, ty, tw, 21), BODY, p.text, LINE);
-        ty += 21;
-    }
-    if !v.state.is_empty() {
-        let s = v.party.map_or(v.state.clone(), |(a, b)| format!("{} ({a} of {b})", v.state));
-        text(c.dc, &s, rc(tx, ty, tw, 21), BODY, p.text, LINE);
-        ty += 21;
-    }
-    match (v.start, v.end) {
-        (Some(a), Some(b)) if bar => {
-            let len = (b - a).max(1);
-            let done = (now - a).clamp(0, len);
-            text(c.dc, &format!("{} / {}", clock(done), clock(len)), rc(tx, ty, tw, 21), SMALL, p.dim, LINE);
-            let r = rc(tx, ty + 23, tw, 3);
-            c.round(r, 2.0 * u, p.line);
-            c.round(RECT { right: r.left + ((r.right - r.left) as i64 * done / len) as i32, ..r }, 2.0 * u, p.accent);
+    match picture(app, key) {
+        Got::Ready(pic, _) => c.picture(r, rad, &pic, if hot { 215 } else { 256 }),
+        got => {
+            c.round(r, rad, if hot { p.line } else { p.hover });
+            let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
+            if key.is_empty() {
+                c.icon(Icon::Plus, cx, cy, u * 1.2, p.text);
+            } else if r.right - r.left > px(60) {
+                let short = key.rsplit('/').next().unwrap_or(key).split('?').next().unwrap_or("");
+                let s = if matches!(got, Got::Loading) { t("Loading...") } else { short };
+                text(c.dc, s, RECT { left: r.left + px(5), right: r.right - px(5), ..r }, SMALL, p.text, LINE | DT_CENTER);
+            }
         }
-        (_, Some(b)) => text(c.dc, &format!("{} left", clock(b - now)), rc(tx, ty, tw, 21), SMALL, p.dim, LINE),
-        (Some(a), None) => text(c.dc, &format!("{} elapsed", clock(now - a)), rc(tx, ty, tw, 21), SMALL, p.dim, LINE),
-        _ => {}
-    }
-    let mut by = iy + body + 8;
-    for (l, _) in &v.buttons {
-        let r = rc(x + 13, by, w - 26, 34);
-        c.round(r, 5.0 * u, p.hover);
-        text(c.dc, l, r, BODY, p.text, LINE | DT_CENTER);
-        by += 42;
-    }
-    let limit = px(PREVIEW.1 + PREVIEW.3);
-    let mut ny = px(TOP + h + 21);
-    for m in &v.warnings {
-        let r = RECT { left: px(x + 13), right: px(x + w), top: ny, bottom: limit };
-        let mh = measure(c.dc, m, r, SMALL, DT_WORDBREAK).1;
-        if ny + mh > limit {
-            break;
-        }
-        c.round(RECT { left: px(x), right: px(x + 3), top: ny, bottom: ny + mh }, 2.0 * u, AMBER);
-        text(c.dc, m, r, SMALL, p.text, DT_WORDBREAK);
-        ny += mh + px(8);
     }
 }
 
@@ -324,20 +565,21 @@ fn paint(h: HWND) {
     // SAFETY: no arguments.
     let focus = unsafe { GetFocus() };
     let p = PAL.with(|p| p.get());
-    let Some((view, now, mut line, page, mode, turn)) = st(|s| {
-        let c = s.ctx(s.draft.uid);
-        // How far the current turn in the rotation has got, from 0 to 1.
-        let turn = (s.rotating()).then(|| 1.0 - ((s.rot_next - c.now_ms) as f32 / s.rotate_ms() as f32).clamp(0.0, 1.0));
-        (live::build(&s.draft, &c), c.now_ms, s.status_line(), s.page, s.draft.c[2], turn)
+    let ui = ui();
+    struct Seen { line: (String, Tone), problems: Vec<String>, end: i32, lh: i32, loop_on: bool, groups: Vec<(i32, i32, i32, &'static str)>, bubble: Option<(&'static str, i32, i32, i32)> }
+    let Some(v) = st(|s| {
+        let view = live::build(&s.draft, &s.ctx(s.draft.uid));
+        let b = (ui.bub != Bub::No && !ui.page).then(|| {
+            let (title, _, h) = bubble(s, &ui);
+            (title, bubble_top(s, &ui, h), h, target(s, ui.bub))
+        });
+        Seen { line: s.status_line(), problems: s.problems(&view.warnings), end: card_end(s), lh: loop_height(s), loop_on: s.cfg.on(T::Rotation),
+            groups: if ui.page { group_boxes(s, &ui).into_iter().map(|g| (g.0, g.1, g.2, g.3)).collect() } else { vec![] }, bubble: b }
     }) else {
         // SAFETY: tells Windows the area is handled, so it doesn't ask again in a loop.
         unsafe { ValidateRect(h, null()) };
         return;
     };
-    if let Some(t) = hint() {
-        line = (t.into(), Tone::Off);
-    }
-    let dot = match line.1 { Tone::Off => p.dim, Tone::Good => GREEN, Tone::Wait => AMBER, Tone::Bad => 0xE0525E };
     // SAFETY: normal WM_PAINT.
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -346,106 +588,195 @@ fn paint(h: HWND) {
             let u = unit();
             c.fill(rc(0, 0, W + 50, H + 50), p.bg);
             c.fill(rc(0, 0, SIDE, H + 50), p.side);
-            text(c.dc, "Profiles", rc(21, 21, 150, 34), TITLE, p.text, LINE);
-            let (x, y, w, ch) = CARD;
-            c.boxed(rc(x, y, w, ch), 8.0 * u, p.card, p.line, u.max(1.0));
-            if let Some(t) = turn {
-                let r = rc(x + 13, y + ch - 13, w - 26, 3);
-                c.round(r, 2.0 * u, p.line);
-                c.round(RECT { right: r.left + ((r.right - r.left) as f32 * t) as i32, ..r }, 2.0 * u, p.accent);
+            let ly = H - 13 - v.lh;
+            c.round(rc(13, ly, 207, v.lh), 13.0 * u, if p.dark { 0x1C1C1C } else { p.panel });
+            let about = t(if v.loop_on { "Shows the ticked ones, one after the other." } else { "Your status stays until you change it." });
+            text(c.dc, about, rc(26, ly + 45, 181, 40), SMALL, p.dim, DT_WORDBREAK);
+            if v.loop_on {
+                c.round(rc(26, ly + 97, 181, 34), 8.0 * u, p.card);
             }
-            if page == SETTINGS {
-                text(c.dc, "Settings", rc(X0, 21, 144, 34), TITLE, p.text, LINE);
+            if ui.page {
+                text(c.dc, t("Settings"), rc(SIDE + 21, 21, 300, 34), BIG, p.text, LINE);
+                for (x, y, gh, title) in &v.groups {
+                    c.round(rc(*x, *y, 349, *gh), 13.0 * u, p.panel);
+                    text(c.dc, t(title), rc(x + 13, y + 8, 320, 21), SMALL, p.dim, LINE);
+                }
                 let state = match update::state() {
-                    update::State::Current => ", up to date",
-                    update::State::Failed(_) => ", couldn't check for updates",
-                    _ => "",
+                    update::State::Current => tf("Version {0}, up to date", &[update::VERSION]),
+                    update::State::Failed(_) => tf("Version {0}, couldn't check for updates", &[update::VERSION]),
+                    _ => tf("Version {0}", &[update::VERSION]),
                 };
-                text(c.dc, &format!("Version {}{state}", update::VERSION), rc(X0 + 144, 21, FULL - 144, 34), SMALL, p.dim, LINE | DT_RIGHT);
-            }
-            for (i, d) in defs().iter().enumerate() {
-                if visible(d, page, mode) && matches!(d.k, K::Field(_) | K::Global(_)) {
-                    let on = ctl(i) == focus;
-                    let edge = if on { p.accent } else { p.line };
-                    c.boxed(rc(d.x, d.y, d.w, d.h), 5.0 * u, p.field, edge, if on { 1.6 * u } else { u.max(1.0) });
+                text(c.dc, &state, rc(SIDE + 34, H - 47, 400, 34), SMALL, p.dim, LINE);
+            } else {
+                draw_profile(&mut c, &p, v.end, &v.line, &v.problems);
+                if let Some((title, top, bh, at)) = v.bubble {
+                    // The pointer: a square on its corner, half hidden by the bubble.
+                    let r = 11.0 * u;
+                    let (x, y) = (px(BX) as f32, px(at) as f32);
+                    c.diamond(x + 2.0 * u, y, r, PAPER.bg);
+                    c.round(rc(BX, top, BW, bh), 13.0 * u, PAPER.bg);
+                    text(c.dc, t(title), rc(BX + 13, top + 11, BW - 60, 34), TITLE, PAPER.text, LINE);
+                    if ui.bub == Bub::Extra {
+                        c.fill(rc(BX + 13, top + 55 + 21 + 39 + 42 + 43, BW - 26, 1), PAPER.hover);
+                    }
+                } else {
+                    text(c.dc, t("Click anything on your card to change it."), rc(BX + 13, 233, 250, 89), BIG, p.text, DT_WORDBREAK);
+                    text(c.dc, t("Your friends see it right away."), rc(BX + 13, 330, 250, 55), BODY, p.dim, DT_WORDBREAK);
                 }
             }
-            let (x, y, fw, fh) = FOOTER;
-            c.dot((x + 5) as f32 * u, (y + 30) as f32 * u, 5.0 * u, dot);
-            let area = rc(x + 18, y, fw - 18, fh);
-            let th = measure(c.dc, &line.0, area, BODY, DT_WORDBREAK).1;
-            let pad = ((area.bottom - area.top) - th).max(0) / 2;
-            text(c.dc, &line.0, RECT { top: area.top + pad, ..area }, BODY, p.text, DT_WORDBREAK);
-            draw_preview(&mut c, &view, &p, now);
+            NODES.with(|n| for n in n.borrow().iter() {
+                let on = ctl(n.a) == focus && !focus.is_null();
+                match n.style {
+                    Y::Edit if in_bubble(n) => c.boxed(rc(n.x, n.y, n.w, n.h), 8.0 * u, 0xFFFFFF, if on { PAPER.text } else { PAPER.line }, if on { 1.6 * u } else { u.max(1.0) }),
+                    Y::Edit => {
+                        let open = matches!((n.a, ui.bub), (A::Line(a), Bub::Line(b)) if a == b);
+                        if on || open {
+                            c.round(rc(n.x, n.y, n.w, n.h), 5.0 * u, p.hover);
+                        }
+                    }
+                    Y::Label { bold, dim, wrap } => {
+                        let q = if in_bubble(n) { PAPER } else { p };
+                        text(c.dc, &n.text, rc(n.x, n.y, n.w, n.h), if bold { BOLD } else if dim { SMALL } else { BODY }, if dim { q.dim } else { q.text }, if wrap { DT_WORDBREAK } else { LINE });
+                    }
+                    _ => {}
+                }
+            });
             c.show();
         }
         EndPaint(h, &ps);
     }
 }
 
-fn choice_text(s: &St, k: K) -> &'static str {
-    match k {
-        K::Choice(C::Type) => TYPES[s.draft.c[0]],
-        K::Choice(C::Display) => DISPLAYS[s.draft.c[1]],
-        K::Choice(C::Time) => TIMES[s.draft.c[2]],
-        K::Setting(x) => options(x)[s.cfg.s[x as usize]],
-        _ => "",
+fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), problems: &[String]) {
+    let u = unit();
+    let user = rpc::user();
+    let avatar = user.as_ref().and_then(|u| u.picture()).map(|a| picture("", &a));
+    c.round(rc(CX, CY, CW, CH), 13.0 * u, p.panel);
+    // Discord doesn't tell apps about the real banner, so this is a soft blur of the profile picture.
+    match &avatar {
+        Some(Got::Ready(_, soft)) => c.picture(rc(CX, CY, CW, 102), 13.0 * u, soft, 170),
+        _ => c.round(rc(CX, CY, CW, 102), 13.0 * u, p.hover),
+    }
+    c.fill(rc(CX, CY + 89, CW, 13), p.panel);
+    let (ax, ay) = ((CX + 59) as f32 * u, (CY + 93) as f32 * u);
+    c.dot(ax, ay, 43.0 * u, p.panel);
+    match avatar {
+        Some(Got::Ready(pic, _)) => c.picture(rc(CX + 21, CY + 55, 76, 76), 38.0 * u, &pic, 256),
+        _ => {
+            c.dot(ax, ay, 38.0 * u, p.card);
+            let first: String = user.as_ref().map_or("?", |u| &u.name).chars().take(1).collect::<String>().to_uppercase();
+            text(c.dc, &first, rc(CX + 21, CY + 55, 76, 76), BIG, p.text, LINE | DT_CENTER);
+        }
+    }
+    let (name, sub) = match &user { Some(u) => (u.name.as_str(), u.username.as_str()), None => (t("Your profile"), t("Open Discord to see it here")) };
+    text(c.dc, name, rc(CX + 118, CY + 95, CW - 131, 26), TITLE, p.text, LINE);
+    text(c.dc, sub, rc(CX + 118, CY + 119, CW - 131, 21), SMALL, p.dim, LINE);
+    c.round(rc(AX, AY, AW, end - AY), 8.0 * u, p.card);
+
+    let limit = px(CY + CH - 8);
+    let mut ny = px(end + 13);
+    for m in problems {
+        let r = RECT { left: px(AX + 13), right: px(AX + AW), top: ny, bottom: limit };
+        let mh = measure(c.dc, m, r, SMALL, DT_WORDBREAK).1;
+        if ny + mh > limit {
+            break;
+        }
+        c.round(RECT { left: px(AX), right: px(AX + 3), top: ny, bottom: ny + mh }, 2.0 * u, AMBER);
+        text(c.dc, m, r, SMALL, p.text, DT_WORDBREAK);
+        ny += mh + px(8);
+    }
+    let dot = match line.1 { Tone::Off => p.line, Tone::Good => p.accent, Tone::Wait => AMBER, Tone::Bad => RED };
+    let y = CY + CH + 21;
+    c.dot((CX + 4) as f32 * u, (y + 17) as f32 * u, 4.0 * u, dot);
+    let room = node(A::Extra).map_or(150, |n| n.x - CX - 24);
+    let area = rc(CX + 16, y, room, 34);
+    let th = measure(c.dc, &line.0, area, SMALL, DT_WORDBREAK).1;
+    text(c.dc, &line.0, RECT { top: area.top + ((area.bottom - area.top) - th).max(0) / 2, bottom: area.bottom + px(8), ..area }, SMALL, p.text, DT_WORDBREAK);
+}
+
+/// The timer line of the card, as Discord shows it.
+fn draw_timer(c: &mut Canvas, r: RECT, v: &View, now: i64, p: &Pal) {
+    let u = unit();
+    let ink = accent_ink(p);
+    let r = RECT { left: r.left + px(5), ..r };
+    match (v.start, v.end) {
+        (Some(a), Some(b)) if v.kind == 1 || v.kind == 2 => {
+            let len = (b - a).max(1);
+            let done = (now - a).clamp(0, len);
+            let (l, e) = (clock(done), clock(len));
+            let (lw, ew) = (measure(c.dc, &l, r, SMALL, DT_SINGLELINE).0, measure(c.dc, &e, r, SMALL, DT_SINGLELINE).0);
+            text(c.dc, &l, r, SMALL, p.dim, LINE);
+            text(c.dc, &e, RECT { left: r.right - ew - px(3), ..r }, SMALL, p.dim, LINE);
+            let mid = (r.top + r.bottom) / 2;
+            let bar = RECT { left: r.left + lw + px(8), right: r.right - ew - px(11), top: mid - px(1), bottom: mid + px(2) };
+            c.round(bar, 2.0 * u, p.line);
+            c.round(RECT { right: bar.left + ((bar.right - bar.left) as i64 * done / len) as i32, ..bar }, 2.0 * u, p.text);
+        }
+        (_, Some(b)) => text(c.dc, &tf("{0} left", &[&clock(b - now)]), r, BODY, ink, LINE),
+        (Some(a), None) => text(c.dc, &format!("{}{}", if v.kind == 1 { "♫ " } else { "" }, clock(now - a)), r, BODY, ink, LINE),
+        _ => text(c.dc, t("+ timer"), r, BODY, p.dim, LINE),
     }
 }
+
 fn options(x: S) -> Vec<&'static str> {
     match x {
         S::Theme => THEMES.to_vec(),
         S::Accent => ACCENTS.iter().map(|a| a.0).collect(),
         S::Scale => SCALES.iter().map(|a| a.0).collect(),
         S::Pipe => PIPES.to_vec(),
+        S::Lang => std::iter::once("Automatic").chain(lang::NAMES).collect(),
     }
 }
 
 fn draw_switch(c: &mut Canvas, right: i32, mid: i32, on: bool, p: &Pal) {
     let u = unit();
     let r = RECT { left: right - px(34), right, top: mid - px(10), bottom: mid - px(10) + px(20) };
-    c.round(r, 10.0 * u, if on { p.accent } else if p.dark { 0x545866 } else { 0xA4A9B6 });
+    c.round(r, 10.0 * u, if on { p.accent } else { p.line });
     let cy = (r.top + r.bottom) as f32 / 2.0;
-    c.dot(if on { r.right as f32 - 10.0 * u } else { r.left as f32 + 10.0 * u }, cy, 7.0 * u, 0xFFFFFF);
+    c.dot(if on { r.right as f32 - 10.0 * u } else { r.left as f32 + 10.0 * u }, cy, 7.0 * u, if on { on_colour(p.accent) } else { p.bg });
 }
 
 fn draw_row(c: &mut Canvas, r: RECT, n: usize, selected: bool, focused: bool, p: &Pal) {
     c.fill(r, p.side);
     let u = unit();
-    let Some(Some(row)) = st(|s| s.row(n)) else { return };
-    let (hot, zone) = ROWHOT.with(|h| h.get());
+    let Some(Some((row, turn))) = st(|s| {
+        // How far the current turn has got, from 0 to 1.
+        let turn = (s.rotating() && !s.hold).then(|| 1.0 - ((s.rot_next - sys::now_ms()) as f32 / s.rotate_ms() as f32).clamp(0.0, 1.0));
+        s.row(n).map(|r| (r, turn))
+    }) else { return };
+    let (hot, on_box) = ROWHOT.with(|h| h.get());
     let hot = hot == n as i32;
     let drag = DRAG.with(|d| d.get()).filter(|d| d.on);
     let area = RECT { bottom: r.bottom - px(3), ..r };
     let mid = (area.top + area.bottom) / 2;
-    let back = if selected || hot && drag.is_none() { p.hover } else { p.side };
+    let back = if selected { if p.dark { 0x262626 } else { p.panel } } else if hot && drag.is_none() { if p.dark { 0x1C1C1C } else { p.card } } else { p.side };
     if back != p.side {
-        c.boxed(area, 8.0 * u, back, if focused { p.accent } else { back }, 1.6 * u);
+        c.boxed(area, 13.0 * u, back, if focused { p.text } else { back }, 1.6 * u);
     }
-    let (px0, cy) = (r.left as f32 + 21.0 * u, mid as f32);
-    let on_play = hot && zone == Zone::Play;
-    if hot && drag.is_none() && !(row.showing && !on_play) {
-        c.dot(px0, cy, 13.0 * u, if on_play { p.accent } else { p.line });
-        c.icon(Icon::Play, px0, cy, u * 0.8, if on_play { 0xFFFFFF } else { p.text });
-    } else if row.showing {
-        c.dot(px0, cy, 5.0 * u, GREEN);
+    let bar = turn.filter(|_| row.showing);
+    let lift = if bar.is_some() { px(2) } else { 0 };
+    let pr = RECT { left: r.left + px(8), right: r.left + px(8 + 42), top: mid - px(21) - lift, bottom: mid + px(21) - lift };
+    if row.image.is_empty() {
+        c.round(pr, 8.0 * u, p.card);
     } else {
-        c.dot(px0, cy, 3.0 * u, if p.dark { 0x646875 } else { 0xA4A9B6 });
+        draw_picture(c, pr, 8.0 * u, &row.app, &row.image, p, false);
     }
-    // Rotation mark: always there for members, offered on hover for the others.
-    let lx = r.right as f32 - 21.0 * u;
-    let on_loop = hot && zone == Zone::Loop;
-    if on_loop {
-        c.dot(lx, cy, 13.0 * u, p.line);
+    if row.rotation {
+        let b = RECT { left: r.right - px(8 + 21), right: r.right - px(8 + 3), top: mid - px(9) - lift, bottom: mid + px(9) - lift };
+        let edge = if row.member { p.text } else if hot && on_box { p.text } else { p.line };
+        c.boxed(b, 5.0 * u, if row.member { p.text } else { back }, edge, 1.8 * u);
+        if row.member {
+            c.icon(Icon::Check, (b.left + b.right) as f32 / 2.0, (b.top + b.bottom) as f32 / 2.0, u * 1.1, p.bg);
+        }
     }
-    if row.member || hot || selected {
-        let off = if p.dark { 0x646875 } else { 0xA4A9B6 };
-        c.icon(Icon::Loop, lx, cy, u * 0.9, if row.member { if row.rotation { if p.dark { lighten(p.accent) } else { p.accent } } else { p.dim } } else { off });
+    let tr = RECT { left: pr.right + px(11), right: r.right - px(if row.rotation { 37 } else { 8 }), top: mid - px(21) - lift, bottom: mid - lift };
+    text(c.dc, &row.title, tr, if selected { BOLD } else { BODY }, p.text, DT_SINGLELINE | DT_BOTTOM);
+    text(c.dc, &row.sub, RECT { top: mid + px(2) - lift, bottom: mid + px(20) - lift, ..tr }, SMALL, if row.showing { accent_ink(p) } else { p.dim }, DT_SINGLELINE);
+    if let Some(v) = bar {
+        let b = RECT { left: r.left + px(8), right: r.right - px(8), top: area.bottom - px(6), bottom: area.bottom - px(3) };
+        c.round(b, 2.0 * u, p.hover);
+        c.round(RECT { right: b.left + ((b.right - b.left) as f32 * v) as i32, ..b }, 2.0 * u, p.accent);
     }
-    let t = RECT { left: r.left + px(42), right: r.right - px(39), top: mid - px(21), bottom: mid };
-    text(c.dc, &row.title, t, if selected { BOLD } else { BODY }, p.text, DT_SINGLELINE | DT_BOTTOM);
-    let t = RECT { top: mid + px(2), bottom: mid + px(20), ..t };
-    text(c.dc, &row.sub, t, SMALL, if row.showing { if p.dark { 0x63C985 } else { 0x23783F } } else { p.dim }, DT_SINGLELINE);
     if let Some(d) = drag {
         let y = if d.to == n { Some(r.top) } else if d.to == n + 1 && row.last { Some(r.bottom - px(3)) } else { None };
         if let Some(y) = y {
@@ -453,231 +784,457 @@ fn draw_row(c: &mut Canvas, r: RECT, n: usize, selected: bool, focused: bool, p:
         }
     }
 }
-/// Accent colours are chosen for white text; on dark backgrounds, icons need a brighter version.
-fn lighten(c: u32) -> u32 {
-    let f = |s: u32| ((c >> s & 255) + (255 - (c >> s & 255)) * 2 / 5) << s;
-    f(16) | f(8) | f(0)
-}
 
 fn draw_item(d: &DRAWITEMSTRUCT) {
-    let i = (d.CtlID as usize).wrapping_sub(FIRST_ID);
-    let Some(def) = defs().get(i) else { return };
-    let p = PAL.with(|p| p.get());
+    let Some(a) = action(d.CtlID as usize) else { return };
+    let Some(n) = node(a) else { return };
     let r = d.rcItem;
     let Some(mut cv) = Canvas::new(d.hDC, r) else { return };
     let c = &mut cv;
     let u = unit();
-    let hot = HOT.with(|h| h.get()) == i;
+    let page = PAL.with(|p| p.get());
+    let p = if in_bubble(&n) { PAPER } else { page };
+    let hot = HOT.with(|h| h.get()) == d.CtlID as usize - FIRST_ID;
     let focused = d.itemState & ODS_FOCUS != 0 && d.itemState & 0x200 == 0; // 0x200: keyboard cues hidden
     let down = d.itemState & ODS_SELECTED != 0;
+    let lit = hot || down;
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
     let mid = (r.top + r.bottom) / 2;
-    let behind = match def.k {
-        K::Switch(T::Rotation) | K::Button(B::Every | B::Shuffle) => p.card,
-        K::List | K::Button(B::New | B::Settings) => p.side,
-        _ => p.bg,
-    };
-    let idle = if hot || down { p.hover } else { p.field };
-    c.fill(r, behind);
-    let dropdown = |c: &mut Canvas, t: &str, left: i32| {
-        c.boxed(r, 5.0 * u, idle, if focused { p.accent } else { p.line }, if focused { 1.6 * u } else { u.max(1.0) });
-        text(c.dc, t, RECT { left: r.left + px(left), right: r.right - px(26), ..r }, BODY, p.text, LINE);
-        c.icon(Icon::Down, r.right as f32 - 16.0 * u, cy, u, p.dim);
-    };
-    match def.k {
-        K::List => draw_row(c, r, d.itemID as usize, down, d.itemState & ODS_FOCUS != 0, &p),
-        K::Tab(n) => {
-            let sel = st(|s| s.page == n).unwrap_or(false);
-            let f = if sel { BOLD } else { BODY };
-            text(c.dc, def.text, r, f, if sel || hot { p.text } else { p.dim }, LINE);
-            if sel || focused {
-                let w = measure(c.dc, def.text, r, f, DT_SINGLELINE).0;
-                c.round(RECT { right: r.left + w, top: r.bottom - px(3), ..r }, 2.0 * u, if sel { p.accent } else { p.line });
+    let back = behind(&n, &page);
+    c.fill(r, back);
+    let inset = |v: i32| RECT { left: r.left + px(v), right: r.right - px(v), ..r };
+    let edge = |inside: u32| if focused { p.text } else { inside };
+    match n.style {
+        Y::List => draw_row(c, r, d.itemID as usize, down, d.itemState & ODS_FOCUS != 0, &p),
+        Y::Text => {
+            let open = matches!((a, ui().bub), (A::Verb, Bub::Verb) | (A::Timer, Bub::Timer));
+            let inside = if open || lit { p.hover } else { back };
+            c.boxed(r, 5.0 * u, inside, edge(inside), 1.6 * u);
+            match a {
+                A::Timer => {
+                    if let Some((v, now)) = st(|s| { let c = s.ctx(s.draft.uid); (live::build(&s.draft, &c), c.now_ms) }) {
+                        draw_timer(c, r, &v, now, &p);
+                    }
+                }
+                A::Verb => {
+                    let s = st(|s| {
+                        let name = live::expand(s.draft.t(F::Name), &s.ctx(s.draft.uid));
+                        if s.draft.c[0] == 0 { t(TYPES[0]).to_string() } else { format!("{} {}", t(TYPES[s.draft.c[0]]), if name.is_empty() { "..." } else { &name }) }
+                    }).unwrap_or_default();
+                    text(c.dc, &s, inset(5), BOLD, p.text, LINE);
+                }
+                _ => {
+                    c.icon(Icon::Plus, r.left as f32 + 16.0 * u, cy, u, p.dim);
+                    text(c.dc, &n.text, RECT { left: r.left + px(34), ..r }, BODY, p.dim, LINE);
+                }
             }
         }
-        K::Switch(_) | K::Power => {
-            let (on, label) = st(|s| match def.k {
-                K::Switch(T::Rotation) => {
-                    let n = s.cfg.profiles.iter().filter(|q| q.rotate).count();
-                    (s.cfg.on(T::Rotation), if n > 0 { format!("Rotation ({n})") } else { "Rotation".into() })
-                }
-                K::Switch(t) => (s.cfg.on(t), def.text.to_string()),
-                _ => (s.on, def.text.to_string()),
-            }).unwrap_or_default();
-            let bold = matches!(def.k, K::Switch(T::Rotation));
-            let pad = if def.k == K::Power { 13 } else { 0 };
-            // The switch stops 3 units short of the edge, leaving room for the focus ring.
-            text(c.dc, &label, RECT { left: r.left + px(pad), right: r.right - px(42), ..r }, if bold { BOLD } else { BODY }, p.text, LINE);
-            let right = r.right - px(3);
+        Y::Box | Y::Main => {
+            let main = n.style == Y::Main;
+            let open = matches!((a, ui().bub), (A::Btn(_), Bub::Btn) | (A::Extra, Bub::Extra));
+            let base = if main { p.text } else if back == p.card { p.hover } else { p.card };
+            let inside = if main { base } else if lit || open { p.line } else { base };
+            let ink = if main { p.bg } else if inside == p.line && !p.dark { 0xFFFFFF } else { p.text };
+            c.boxed(r, 8.0 * u, inside, if focused { p.accent } else { inside }, 2.0 * u);
+            let mut tr = inset(8);
+            if a == A::Settings {
+                c.icon(Icon::Sliders, r.left as f32 + 19.0 * u, cy, u, ink);
+                tr = RECT { left: r.left + px(34), ..r };
+            }
+            let dim = matches!(a, A::Btn(_)) && st(|s| buttons(s).is_empty()).unwrap_or(false);
+            text(c.dc, &n.text, tr, if main { BOLD } else { BODY }, if dim && p.dark { p.dim } else { ink }, LINE | if a == A::Settings { 0 } else { DT_CENTER });
+        }
+        Y::Choice(on) => {
+            let inside = if on { p.text } else if lit { p.hover } else { back };
+            c.boxed(r, 8.0 * u, inside, edge(inside), 1.6 * u);
+            text(c.dc, &n.text, inset(13), BODY, if on { p.bg } else { p.text }, LINE);
+        }
+        Y::Day(on) => {
+            c.dot(cx, cy, 17.0 * u, if focused { p.dim } else if on { p.text } else if lit { p.hover } else { p.card });
             if focused {
-                let ring = RECT { left: right - px(37), right: (right + px(3)).min(r.right), top: mid - px(13), bottom: mid + px(13) };
-                c.boxed(ring, 13.0 * u, behind, p.text, 1.6 * u);
+                c.dot(cx, cy, 15.0 * u, if on { p.text } else { p.card });
+            }
+            let first: String = if let A::Day(i) = a { t(&WEEK[i as usize][..3]).chars().take(1).collect::<String>().to_uppercase() } else { String::new() };
+            text(c.dc, &first, r, BODY, if on { p.bg } else { p.text }, LINE | DT_CENTER);
+        }
+        Y::Switch(on) => {
+            let row = a != A::Loop;
+            if row && lit {
+                c.round(r, 8.0 * u, p.card);
+            }
+            let pad = if row { 5 } else { 0 };
+            text(c.dc, &n.text, RECT { left: r.left + px(pad), right: r.right - px(47), ..r }, if row { BODY } else { BOLD }, p.text, LINE);
+            let right = r.right - px(pad + 3);
+            if focused {
+                let ring = RECT { left: right - px(37), right: right + px(3), top: mid - px(13), bottom: mid + px(13) };
+                c.boxed(ring, 13.0 * u, back, p.text, 1.6 * u);
             }
             draw_switch(c, right, mid, on, &p);
         }
-        K::Choice(_) | K::Setting(_) => {
-            let t = st(|s| choice_text(s, def.k)).unwrap_or("");
-            let accent = def.k == K::Setting(S::Accent);
-            dropdown(c, t, if accent { 34 } else { 13 });
-            if accent {
-                c.dot(r.left as f32 + 21.0 * u, cy, 6.5 * u, p.accent);
+        Y::Value => {
+            if lit {
+                c.round(r, 8.0 * u, p.card);
             }
+            let w = measure(c.dc, &n.value, r, BODY, DT_SINGLELINE).0.min(px(150));
+            let accent = a == A::Set(S::Accent);
+            let b = RECT { left: r.right - px(5 + 16) - w - if accent { px(16) } else { 0 }, right: r.right - px(5), top: mid - px(14), bottom: mid + px(14) };
+            text(c.dc, &n.text, RECT { left: r.left + px(5), right: b.left - px(5), ..r }, BODY, p.text, LINE);
+            let inside = if lit { p.hover } else { p.card };
+            c.boxed(b, 5.0 * u, inside, edge(inside), 1.6 * u);
+            if accent {
+                c.dot(b.left as f32 + 13.0 * u, cy, 5.0 * u, p.accent);
+            }
+            text(c.dc, &n.value, RECT { right: b.right - px(8), left: b.right - px(8) - w, ..b }, BODY, p.text, LINE | DT_RIGHT);
         }
-        K::Button(B::Every) => {
-            let t = st(|s| {
-                let n = s.rotate_ms() as u64 / 1000;
-                EVERY.iter().find(|e| e.0 == n).map_or(format!("Every {n} s"), |e| e.1.to_string())
-            }).unwrap_or_default();
-            dropdown(c, &t, 13);
+        Y::Icon(i) => {
+            let inside = if lit { p.hover } else if matches!(a, A::Less | A::Longer) { p.card } else { back };
+            c.boxed(r, 8.0 * u, inside, edge(inside), 1.6 * u);
+            c.icon(i, cx, cy, u, p.text);
         }
-        K::Button(b @ (B::New | B::Shuffle)) => {
-            let on = b == B::Shuffle && st(|s| s.cfg.on(T::Shuffle)).unwrap_or(false);
-            let inside = if on { p.accent } else if b == B::New && !hot { p.side } else { idle };
-            c.boxed(r, 5.0 * u, inside, if focused { p.text } else if on { p.accent } else { p.line }, u.max(1.0));
-            c.icon(if b == B::New { Icon::Plus } else { Icon::Shuffle }, cx, cy, u, if on { 0xFFFFFF } else { p.text });
-        }
-        K::Button(B::Settings) => {
-            let on = st(|s| s.page == SETTINGS).unwrap_or(false);
-            let inside = if on || hot { p.hover } else { p.side };
-            c.boxed(r, 5.0 * u, inside, if focused { p.accent } else { inside }, 1.6 * u);
-            c.icon(Icon::Gear, r.left as f32 + 21.0 * u, cy, u, p.dim);
-            text(c.dc, def.text, RECT { left: r.left + px(42), ..r }, if on { BOLD } else { BODY }, p.text, LINE);
-        }
-        K::Button(b) => {
-            let main = matches!(b, B::Save | B::Update);
-            let label = if b == B::Update { update_label().unwrap_or_default() } else { def.text.to_string() };
-            let (inside, edge, ink) = if main {
-                let a = if hot || down { shade(p.accent) } else { p.accent };
-                (a, a, 0xFFFFFF)
-            } else {
-                (idle, p.line, p.text)
-            };
-            c.boxed(r, 5.0 * u, inside, if focused { p.text } else { edge }, u.max(1.0));
-            text(c.dc, &label, r, if main { BOLD } else { BODY }, ink, LINE | DT_CENTER);
+        Y::Picture => {
+            let Some((app, big, small)) = st(|s| (St::app_id(&s.draft).to_string(), s.draft.t(F::LargeKey).to_string(), s.draft.t(F::SmallKey).to_string())) else { return };
+            let which = ui().bub;
+            match a {
+                A::Small => {
+                    let open = which == Bub::Small || focused;
+                    c.dot(cx, cy, 21.0 * u, if open { p.text } else { p.card });
+                    let i = 4;
+                    draw_picture(c, RECT { left: r.left + px(i), right: r.right - px(i), top: r.top + px(i), bottom: r.bottom - px(i) }, 17.0 * u, &app, &small, &p, lit);
+                }
+                _ => {
+                    let key = if a == A::Big { &big } else { &n.text };
+                    let ring = if a == A::Big { which == Bub::Big } else { *key == if which == Bub::Small { small.clone() } else { big.clone() } };
+                    if ring || focused {
+                        c.round(r, 8.0 * u, p.text);
+                        let i = 3;
+                        let inner = RECT { left: r.left + px(i), right: r.right - px(i), top: r.top + px(i), bottom: r.bottom - px(i) };
+                        c.round(inner, 6.0 * u, back);
+                        draw_picture(c, inner, 6.0 * u, &app, key, &p, lit);
+                    } else {
+                        draw_picture(c, r, 8.0 * u, &app, key, &p, lit);
+                    }
+                }
+            }
         }
         _ => {}
     }
     c.show();
 }
-fn shade(c: u32) -> u32 {
-    let f = |s: u32| ((c >> s & 255) * 7 / 8) << s;
-    f(16) | f(8) | f(0)
+
+// ---------------------------------------------------------------- making the window match the scene
+
+/// Creates, moves, shows and hides controls until they match `scene`, then refreshes their texts.
+fn layout() {
+    let h = main_wnd();
+    let ui = ui();
+    // SAFETY: a DC for measuring, released below.
+    let dc = unsafe { GetDC(h) };
+    let wide_of = |s: &str| (measure(dc, s, rc(0, 0, 500, 34), BODY, DT_SINGLELINE).0 as f32 / unit()).ceil() as i32;
+    let nodes = st(|s| scene(s, &ui, &wide_of));
+    // SAFETY: from GetDC above.
+    unsafe { ReleaseDC(h, dc) };
+    let Some(nodes) = nodes else { return };
+    let old = NODES.with(|n| n.replace(nodes.clone()));
+    let same_order = old.len() == nodes.len() && old.iter().zip(&nodes).all(|(a, b)| a.a == b.a);
+    let mut after: HWND = HWND_TOP;
+    for n in &nodes {
+        if n.a == A::Label {
+            continue;
+        }
+        let mut c = ctl(n.a);
+        let fresh = c.is_null();
+        if fresh {
+            c = create(n);
+        }
+        let before = old.iter().find(|o| o.a == n.a);
+        let moved = fresh || before.map_or(true, |o| (o.x, o.y, o.w, o.h) != (n.x, n.y, n.w, n.h));
+        // SAFETY: our own child windows.
+        unsafe {
+            if moved || !same_order {
+                place(n, c, after);
+            }
+            if before.map_or(true, |o| o.text != n.text) && !matches!(n.style, Y::Edit | Y::Date) {
+                let label = if n.value.is_empty() { n.text.clone() } else { format!("{}: {}", n.text, n.value) };
+                SetWindowTextW(c, wide(&label).as_ptr()); // for screen readers
+            }
+            if before != Some(n) || !matches!(n.style, Y::Edit | Y::Date) {
+                InvalidateRect(c, null(), 0);
+            }
+        }
+        after = c;
+    }
+    let gone: Vec<HWND> = CONTROLS.with(|c| c.borrow().iter().filter(|c| old.iter().any(|o| o.a == c.0) && !nodes.iter().any(|n| n.a == c.0)).map(|c| c.1).collect());
+    for c in gone {
+        // SAFETY: as above. The focus must not stay on a control nobody can see.
+        unsafe {
+            if GetFocus() == c {
+                SetFocus(h);
+            }
+            ShowWindow(c, SW_HIDE);
+        }
+    }
+    sync_list();
+    sync_texts();
+    invalidate(None);
 }
 
-// ---------------------------------------------------------------- the profile list
+/// # Safety
+/// `c` must be the control made for `n`.
+unsafe fn place(n: &Node, c: HWND, after: HWND) {
+    let mut r = rc(n.x, n.y, n.w, n.h);
+    if n.style == Y::Edit {
+        // The text box sits inside the box we draw, vertically centred on one line of text.
+        let line = px(20);
+        let pad = if matches!(n.a, A::Line(_)) { px(4) } else { px(9) };
+        let top = r.top + (r.bottom - r.top - line) / 2;
+        r = RECT { left: r.left + pad, right: r.right - pad, top, bottom: top + line };
+    }
+    SetWindowPos(c, after, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+    if n.a == A::Small {
+        SetWindowRgn(c, CreateEllipticRgn(0, 0, r.right - r.left + 1, r.bottom - r.top + 1), 0);
+    }
+}
 
-#[derive(Clone, Copy, PartialEq)]
-enum Zone { None, Play, Body, Loop }
+fn create(n: &Node) -> HWND {
+    let (class, style) = match n.style {
+        Y::Edit => (w!("EDIT"), ES_AUTOHSCROLL as u32 | if n.a == A::Every { ES_CENTER as u32 } else { 0 }),
+        Y::List => (w!("LISTBOX"), WS_VSCROLL | (LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
+        Y::Date => (w!("SysDateTimePick32"), match n.a { A::Date(D::From | D::To) => DTS_TIMEFORMAT | DTS_UPDOWN, _ => DTS_SHOWNONE }),
+        _ => (w!("BUTTON"), BS_OWNERDRAW as u32),
+    };
+    let i = CONTROLS.with(|c| c.borrow().len());
+    // SAFETY: standard window classes; the strings outlive the calls.
+    unsafe {
+        let c = CreateWindowExW(0, class, w!(""), WS_CHILD | WS_TABSTOP | WS_CLIPSIBLINGS | style, 0, 0, 10, 10, main_wnd(), (FIRST_ID + i) as HMENU, GetModuleHandleW(null()), null());
+        CONTROLS.with(|v| v.borrow_mut().push((n.a, c)));
+        match n.style {
+            Y::Edit => {
+                let cue = wide(&n.text);
+                SendMessageW(c, EM_SETCUEBANNER, 1, cue.as_ptr() as isize);
+                SendMessageW(c, EM_SETLIMITTEXT, 1000, 0);
+            }
+            Y::Date => {
+                let f = if matches!(n.a, A::Date(D::From | D::To)) { w!("HH':'mm") } else { w!("yyyy'-'MM'-'dd  HH':'mm") };
+                SendMessageW(c, DTM_SETFORMATW, 0, f as isize);
+            }
+            Y::List => {
+                LISTPROC.with(|p| p.set(SetWindowLongPtrW(c, GWLP_WNDPROC, listproc as usize as isize)));
+                dress(c, n.a);
+            }
+            _ => {}
+        }
+        SendMessageW(c, WM_SETFONT, font(if n.a == A::Line(0) { BOLD } else { BODY }) as usize, 0);
+        c
+    }
+}
+/// The parts of the list that depend on theme and size.
+unsafe fn dress(c: HWND, a: A) {
+    if a == A::List {
+        SendMessageW(c, LB_SETITEMHEIGHT, 0, px(ROW) as isize);
+        if let Some(f) = sys::system_fn("uxtheme.dll", b"SetWindowTheme\0".as_ptr()) {
+            let f: unsafe extern "system" fn(HWND, *const u16, *const u16) -> i32 = std::mem::transmute(f);
+            f(c, if PAL.with(|p| p.get()).dark { w!("DarkMode_Explorer") } else { w!("Explorer") }, null());
+        }
+    }
+}
+
+fn set_text(c: HWND, s: &str) {
+    if get_text(c) == s {
+        return;
+    }
+    let t = wide(s);
+    LOADING.with(|l| l.set(true));
+    // SAFETY: NUL-terminated text for our own control.
+    unsafe { SetWindowTextW(c, t.as_ptr()) };
+    LOADING.with(|l| l.set(false));
+}
+/// What each text box should hold. On the card, live text shows its value until it is being edited.
+fn sync_texts() {
+    let ui = ui();
+    // SAFETY: no arguments.
+    let focus = unsafe { GetFocus() };
+    let nodes: Vec<A> = NODES.with(|n| n.borrow().iter().filter(|n| matches!(n.style, Y::Edit | Y::Date)).map(|n| n.a).collect());
+    for a in nodes {
+        let c = ctl(a);
+        let want = st(|s| match a {
+            A::Line(i) => {
+                let f = s.draft.lines()[i as usize];
+                let raw = s.draft.f[f as usize].clone();
+                if ui.bub == Bub::Line(i) {
+                    return Some(raw);
+                }
+                let v = live::build(&s.draft, &s.ctx(s.draft.uid));
+                let shown = live::expand(raw.trim(), &s.ctx(s.draft.uid));
+                Some(match v.party { Some((a, b)) if f == F::State && !shown.is_empty() => format!("{shown} {}", tf("({0} of {1})", &[&a.to_string(), &b.to_string()])), _ => shown })
+            }
+            A::Text(f) => Some(s.draft.f[f as usize].clone()),
+            A::Every if c != focus => Some(tf("{0} each", &[&show_span(s.rotate_ms() as u64 / 1000)])),
+            _ => None,
+        }).flatten();
+        if let Some(w) = want {
+            set_text(c, &w);
+        }
+        if let (A::Date(d), true) = (a, c != focus) {
+            let v = st(|s| match d {
+                D::Start => live::parse_date(s.draft.t(F::Start)),
+                D::End => live::parse_date(s.draft.t(F::End)),
+                D::From => range(s.draft.t(F::Hours)).map(|r| r.0),
+                D::To => range(s.draft.t(F::Hours)).map(|r| r.1),
+            }).flatten();
+            // SAFETY: the struct lives through the call.
+            unsafe {
+                let l = v.unwrap_or_default();
+                let mut t: SYSTEMTIME = std::mem::zeroed();
+                (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute) = (l.y as u16, l.mo as u16, l.d as u16, l.h as u16, l.mi as u16);
+                LOADING.with(|l| l.set(true));
+                SendMessageW(c, DTM_SETSYSTEMTIME, if v.is_some() { 0 } else { 1 }, &t as *const _ as isize);
+                LOADING.with(|l| l.set(false));
+            }
+        }
+    }
+}
+/// Puts the statuses into the list box, which only needs their names for screen readers.
+fn sync_list() {
+    thread_local!(static SHOWN: RefCell<(isize, Vec<String>)> = const { RefCell::new((0, Vec::new())) });
+    let Some((names, sel)) = st(|s| (s.cfg.profiles.iter().map(|p| if p.uid == s.sel { s.draft.title().to_string() } else { p.title().to_string() }).collect::<Vec<_>>(), s.index(s.sel))) else { return };
+    let l = ctl(A::List);
+    let same = SHOWN.with(|s| s.borrow().0 == l as isize && s.borrow().1 == names);
+    // SAFETY: standard list box messages with NUL-terminated texts.
+    unsafe {
+        if !same {
+            let top = SendMessageW(l, LB_GETTOPINDEX, 0, 0);
+            SendMessageW(l, WM_SETREDRAW, 0, 0);
+            SendMessageW(l, LB_RESETCONTENT, 0, 0);
+            for n in &names {
+                SendMessageW(l, LB_ADDSTRING, 0, wide(n).as_ptr() as isize);
+            }
+            SendMessageW(l, LB_SETTOPINDEX, top as usize, 0);
+            SendMessageW(l, WM_SETREDRAW, 1, 0);
+            SHOWN.with(|s| *s.borrow_mut() = (l as isize, names));
+        }
+        if SendMessageW(l, LB_GETCURSEL, 0, 0) != sel as isize {
+            SendMessageW(l, LB_SETCURSEL, sel, 0);
+        }
+        InvalidateRect(l, null(), 1);
+    }
+}
+
+/// Opens a bubble, or closes it with `Bub::No`.
+fn open_bubble(b: Bub) {
+    if ui().bub == b {
+        return;
+    }
+    UI.with(|u| u.set(Ui { bub: b, pics: 0, page: false, rec: None }));
+    // SAFETY: our own windows. A line left with the focus wouldn't open its bubble when clicked again.
+    unsafe {
+        let on = action(GetDlgCtrlID(GetFocus()) as usize);
+        if b == Bub::No && matches!(on, Some(A::Line(_))) {
+            SetFocus(main_wnd());
+        }
+        for i in 0..3 {
+            InvalidateRect(ctl(A::Line(i)), null(), 1);
+        }
+    }
+    st(|s| s.set_hold(b != Bub::No));
+    apply();
+}
+/// Saves the changes made so far and lets Discord know.
+fn apply() {
+    // SAFETY: a timer on our own window.
+    unsafe { KillTimer(main_wnd(), TIMER_APPLY) };
+    st(|s| s.apply());
+    layout();
+    evaluate();
+}
+fn change(f: impl FnOnce(&mut St)) {
+    st(f);
+    apply();
+}
+
+// ---------------------------------------------------------------- the list of statuses
+
 #[derive(Clone, Copy)]
 struct Drag { from: usize, y: i32, on: bool, to: usize }
 
-/// What the mouse is over, explained in the status line. Replaces pop-up tooltips.
-fn hint() -> Option<&'static str> {
-    if DRAG.with(|d| d.get()).map_or(false, |d| d.on) {
-        return Some("Drop it where you want it in the list");
-    }
-    let (n, zone) = ROWHOT.with(|h| h.get());
-    if n >= 0 {
-        let member = st(|s| s.cfg.profiles.get(n as usize).map_or(false, |p| p.rotate)).unwrap_or(false);
-        return match zone {
-            Zone::Play => Some("Show this profile now"),
-            Zone::Loop if member => Some("In the rotation. Click to take it out"),
-            Zone::Loop => Some("Click to add it to the rotation"),
-            Zone::Body => Some("Click to edit, double-click to show, drag to move, right-click for more"),
-            Zone::None => None,
-        };
-    }
-    match defs().get(HOT.with(|h| h.get()))?.k {
-        K::Button(B::New) => Some("New profile, or import one"),
-        K::Button(B::Shuffle) => Some("Rotate in random order"),
-        K::Button(B::Every) => Some("How long each profile stays up"),
-        K::Switch(T::Rotation) => Some("Take turns showing the profiles marked with arrows"),
-        _ => None,
-    }
-}
 fn redraw_list() {
     // SAFETY: our own child window.
-    unsafe { InvalidateRect(ctl(find(K::List)), null(), 0) };
-    invalidate(Some(rc(FOOTER.0, FOOTER.1, FOOTER.2, FOOTER.3)));
+    unsafe { InvalidateRect(ctl(A::List), null(), 0) };
 }
-fn set_rowhot(v: (i32, Zone)) {
+fn set_rowhot(v: (i32, bool)) {
     if ROWHOT.with(|h| h.replace(v)) != v {
         redraw_list();
     }
 }
 
+/// Edits another status, without showing it yet.
 fn select_row(n: usize) {
-    let left_settings = st(|s| {
+    UI.with(|u| u.set(Ui { bub: Bub::No, page: false, pics: 0, rec: None }));
+    st(|s| {
+        s.hold = false;
         s.select_row(n);
-        s.page == SETTINGS
-    }).unwrap_or(false);
-    load_controls();
+    });
+    layout();
     evaluate();
-    if left_settings {
-        show_page(0);
-    }
 }
 fn show_row(n: usize) {
+    select_row(n);
     st(|s| s.show_row(n));
     evaluate();
+    layout();
 }
 fn toggle_member(n: usize) {
     st(|s| s.toggle_member(n));
     evaluate();
-    redraw_controls();
 }
 fn move_row(from: usize, to: usize) {
     st(|s| s.move_row(from, to));
-    load_controls();
+    layout();
 }
 fn duplicate() {
     st(|s| s.duplicate());
-    load_controls();
+    layout();
 }
 fn delete_selected() {
     let Some((n, title)) = st(|s| (s.cfg.profiles.len(), s.draft.title().to_string())) else { return };
     if n < 2 {
-        message("This is your only profile, so it can't be deleted. Add another one first.", MB_ICONINFORMATION);
+        message(t("This is your only status. Add another one before deleting it."), MB_ICONINFORMATION);
         return;
     }
-    if message(&format!("Delete \"{title}\"? This can't be undone."), MB_ICONWARNING | MB_OKCANCEL | MB_DEFBUTTON2) != IDOK {
+    if message(&tf("Delete \"{0}\"? This can't be undone.", &[&title]), MB_ICONWARNING | MB_OKCANCEL | MB_DEFBUTTON2) != IDOK {
         return;
     }
+    open_bubble(Bub::No);
     st(|s| s.delete());
-    load_controls();
+    layout();
     evaluate();
 }
 fn rename() {
-    show_page(0);
-    let e = ctl(find(K::Field(F::Title)));
+    open_bubble(Bub::Extra);
     // SAFETY: our own text box.
     unsafe {
-        SetFocus(e);
-        SendMessageW(e, EM_SETSEL, 0, -1);
+        SetFocus(ctl(A::Text(F::Title)));
+        SendMessageW(ctl(A::Text(F::Title)), EM_SETSEL, 0, -1);
     }
 }
 fn new_profile() {
+    open_bubble(Bub::No);
+    UI.with(|u| u.set(Ui { page: false, ..u.get() }));
     st(|s| s.new_profile());
-    load_controls();
+    layout();
     evaluate();
-    rename();
-}
-fn add_menu(at: Option<HWND>) {
-    match menu(&[item("New profile", 1), item("Import a profile or CustomRP preset...", 2)], at) {
-        Some(1) => new_profile(),
-        Some(2) => import_dialog(),
-        _ => {}
-    }
+    // SAFETY: our own text box; focusing it opens its bubble.
+    unsafe { SetFocus(ctl(A::Line(0))) };
 }
 fn import_dialog() {
-    if let Some(p) = file_dialog(false, "") {
+    if let Some(p) = file_dialog(File::Import, "") {
         import(&p);
     }
 }
 fn row_menu(at: Option<HWND>) {
     let Some((i, n, member, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.rotate, s.draft.title().to_string())) else { return };
-    let mut items = vec![item("Show now\tDouble-click", 1), Item { checked: member, ..item("In the rotation", 2) }, item("", 0), item("Rename\tF2", 3),
-        item("Duplicate\tCtrl+D", 4), item("Move up\tAlt+Up", 5), item("Move down\tAlt+Down", 6), item("Export...", 7), item("", 0), item("Delete\tDel", 8)];
+    let mut items = vec![item(t("Show now"), 1), Item { checked: member, ..item(t("In the loop"), 2) }, item("", 0), item(&format!("{}\tF2", t("Rename")), 3),
+        item(&format!("{}\tCtrl+D", t("Duplicate")), 4), item(&format!("{}\tAlt+Up", t("Move up")), 5), item(&format!("{}\tAlt+Down", t("Move down")), 6), item(t("Export..."), 7),
+        item("", 0), item(&format!("{}\tDel", t("Delete")), 8)];
     items[5].off = i == 0;
     items[6].off = i + 1 >= n;
     items[9].off = n < 2;
@@ -689,11 +1246,11 @@ fn row_menu(at: Option<HWND>) {
         Some(5) => move_row(i, i - 1),
         Some(6) => move_row(i, i + 2),
         Some(7) => {
-            if let Some(p) = file_dialog(true, &title) {
+            if let Some(p) = file_dialog(File::Export, &title) {
                 let mut out = String::new();
                 st(|s| write_profile(&mut out, &s.draft));
                 if let Err(e) = std::fs::write(&p, out) {
-                    message(&format!("Couldn't export the profile: {e}"), MB_ICONWARNING);
+                    message(&tf("Couldn't save the file: {0}", &[&e.to_string()]), MB_ICONWARNING);
                 }
             }
         }
@@ -713,14 +1270,15 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
     let count = || SendMessageW(h, LB_GETCOUNT, 0, 0).max(0) as i32;
     let row_h = || (SendMessageW(h, LB_GETITEMHEIGHT, 0, 0) as i32).max(1);
     let top = || SendMessageW(h, LB_GETTOPINDEX, 0, 0) as i32;
+    // The row under the mouse, and whether it is over the tick box.
     let hit = || {
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(h, &mut r);
         let n = top() + y.div_euclid(row_h());
         if y < 0 || y >= r.bottom || x < 0 || x >= r.right || n >= count() {
-            return (-1, Zone::None);
+            return (-1, false);
         }
-        (n, if x < px(39) { Zone::Play } else if x >= r.right - px(39) { Zone::Loop } else { Zone::Body })
+        (n, x >= r.right - px(37) && st(|s| s.cfg.on(T::Rotation)).unwrap_or(false))
     };
     match msg {
         WM_ERASEBKGND => {
@@ -735,7 +1293,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut t);
             if let Some(mut d) = DRAG.with(|d| d.get()) {
-                if !d.on && (y - d.y).abs() > px(5) {
+                if !d.on && (y - d.y).abs() > px(8) {
                     d.on = true;
                 }
                 if d.on {
@@ -756,7 +1314,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             return 0;
         }
         WM_MOUSELEAVE => {
-            set_rowhot((-1, Zone::None));
+            set_rowhot((-1, false));
             return 0;
         }
         WM_MOUSEWHEEL => {
@@ -766,22 +1324,12 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             SetFocus(h);
-            let (n, zone) = hit();
-            if n < 0 {
-                return 0;
-            }
-            match zone {
-                Zone::Play => show_row(n as usize),
-                Zone::Loop => toggle_member(n as usize),
-                _ if msg == WM_LBUTTONDBLCLK => {
-                    select_row(n as usize);
-                    show_row(n as usize);
-                }
-                _ => {
-                    select_row(n as usize);
-                    SetCapture(h);
-                    DRAG.with(|d| d.set(Some(Drag { from: n as usize, y, on: false, to: n as usize })));
-                }
+            let (n, on_box) = hit();
+            if n >= 0 && on_box {
+                toggle_member(n as usize);
+            } else if n >= 0 {
+                SetCapture(h);
+                DRAG.with(|d| d.set(Some(Drag { from: n as usize, y, on: false, to: n as usize })));
             }
             return 0;
         }
@@ -790,8 +1338,10 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             if GetCapture() == h {
                 ReleaseCapture();
             }
-            if let Some(d) = d.filter(|d| d.on) {
-                move_row(d.from, d.to);
+            match d {
+                Some(d) if d.on => move_row(d.from, d.to),
+                Some(d) => show_row(d.from),
+                None => {}
             }
             redraw_list();
             return 0;
@@ -808,8 +1358,6 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 SetFocus(h);
                 select_row(n as usize);
                 row_menu(None);
-            } else {
-                add_menu(None);
             }
             return 0;
         }
@@ -822,8 +1370,10 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 delete_selected();
                 return 0;
             }
-            if wp == VK_ESCAPE as usize && GetCapture() == h {
-                ReleaseCapture();
+            if wp == VK_SPACE as usize {
+                if let Some(i) = st(|s| s.index(s.sel)) {
+                    toggle_member(i);
+                }
                 return 0;
             }
         }
@@ -847,18 +1397,12 @@ fn invalidate(r: Option<RECT>) {
     // SAFETY: null rect means the whole window.
     unsafe { InvalidateRect(main_wnd(), r.as_ref().map_or(null(), |r| r), 0) };
 }
-fn redraw_controls() {
-    for i in 0..defs().len() {
-        // SAFETY: our own child windows.
-        unsafe { InvalidateRect(ctl(i), null(), 0) };
-    }
-}
 
 /// Colours, fonts and positions.
 fn apply_look(h: HWND) {
-    let (theme, accent, scale, top, page) = st(|s| {
-        (s.cfg.s[0], ACCENTS[s.cfg.s[1]].1, SCALES[s.cfg.s[2]].1, s.cfg.on(T::TopMost), s.page)
-    }).unwrap_or((1, ACCENTS[0].1, 100, false, 0));
+    let (theme, accent, scale, top) = st(|s| {
+        (s.cfg.s[0], ACCENTS[s.cfg.s[1]].1, SCALES[s.cfg.s[2]].1, s.cfg.on(T::TopMost))
+    }).unwrap_or((1, ACCENTS[8].1, 100, false));
     let dark = theme == 1 || theme == 0 && sys::windows_is_dark();
     PAL.with(|p| p.set(Pal { accent, ..if dark { DARK } else { LIGHT } }));
     let build = sys::build();
@@ -898,54 +1442,24 @@ fn apply_look(h: HWND) {
             }
         }
         let mk = |size: i32, weight: i32| CreateFontW(-px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, w!("Segoe UI")) as isize;
-        FONTS.with(|f| f.set([mk(14, 400), mk(14, 600), mk(12, 400), mk(18, 600)]));
+        FONTS.with(|f| f.set([mk(14, 400), mk(14, 600), mk(12, 400), mk(17, 600), mk(21, 600)]));
         let r = rc(0, 0, W, H);
         SetWindowPos(h, if top { HWND_TOPMOST } else { HWND_NOTOPMOST }, 0, 0, r.right + fw, r.bottom + fh, SWP_NOMOVE | SWP_NOACTIVATE);
-        for (i, d) in defs().iter().enumerate() {
-            let c = ctl(i);
-            let mut r = rc(d.x, d.y, d.w, d.h);
-            if matches!(d.k, K::Field(_) | K::Global(_)) {
-                r = RECT { left: r.left + px(9), right: r.right - px(8), top: r.top + px(8), bottom: r.bottom - px(5) };
-            }
-            MoveWindow(c, r.left, r.top, r.right - r.left, r.bottom - r.top, 0);
-            SendMessageW(c, WM_SETFONT, font(if matches!(d.k, K::Label | K::Note) { SMALL } else { BODY }) as usize, 0);
-            if d.k == K::List {
-                SendMessageW(c, LB_SETITEMHEIGHT, 0, px(55) as isize);
-                if let Some(f) = sys::system_fn("uxtheme.dll", b"SetWindowTheme\0".as_ptr()) {
-                    let f: unsafe extern "system" fn(HWND, *const u16, *const u16) -> i32 = std::mem::transmute(f);
-                    f(c, if dark { w!("DarkMode_Explorer") } else { w!("Explorer") }, null());
-                }
-            }
+        for (a, c) in CONTROLS.with(|c| c.borrow().clone()) {
+            SendMessageW(c, WM_SETFONT, font(if a == A::Line(0) { BOLD } else { BODY }) as usize, 0);
+            dress(c, a);
         }
     }
-    show_page(page);
-}
-
-fn visible(d: &Def, page: u8, mode: usize) -> bool {
-    if d.k == K::Button(B::Update) {
-        return update_label().is_some();
-    }
-    d.pages & (1 << page) != 0 && (d.modes == 0 || d.modes & (1 << mode) != 0)
-}
-fn show_page(page: u8) {
-    let mode = st(|s| {
-        s.page = page;
-        s.draft.c[C::Time as usize]
-    }).unwrap_or(0);
-    for (i, d) in defs().iter().enumerate() {
-        // SAFETY: our own child windows.
-        unsafe { ShowWindow(ctl(i), if visible(d, page, mode) { SW_SHOWNA } else { SW_HIDE }) };
-    }
-    redraw_controls();
-    invalidate(None);
+    NODES.with(|n| n.borrow_mut().clear()); // everything has to be placed again
+    layout();
 }
 
 /// Text of the update button, or None when there is nothing to offer.
 fn update_label() -> Option<String> {
     match update::state() {
-        update::State::Available { version, .. } => Some(format!("Update to {version}")),
-        update::State::Downloading => Some("Updating...".into()),
-        update::State::Installed => Some("Restarting...".into()),
+        update::State::Available { version, .. } => Some(tf("Update to {0}", &[&version])),
+        update::State::Downloading => Some(t("Updating...").into()),
+        update::State::Installed => Some(t("Restarting...").into()),
         _ => None,
     }
 }
@@ -958,7 +1472,7 @@ fn install_update() {
     let h = main_wnd() as usize;
     // SAFETY: as above.
     update::install(move || unsafe { PostMessageW(h as HWND, MSG_UPDATE, 1, 0); });
-    redraw_controls();
+    layout();
 }
 /// A check or an installation finished.
 fn update_done(installing: bool) {
@@ -966,7 +1480,7 @@ fn update_done(installing: bool) {
         update::State::Available { version, .. } => {
             let told = st(|s| std::mem::replace(&mut s.told, version.clone()) == version).unwrap_or(true);
             if !told {
-                balloon(&format!("PresenceLoop {version} is available"), "Click here to open PresenceLoop, then press Update.");
+                balloon(&tf("PresenceLoop {0} is available", &[&version]), t("Click here to open PresenceLoop, then press Update."));
             }
         }
         update::State::Installed => {
@@ -983,13 +1497,13 @@ fn update_done(installing: bool) {
             return quit();
         }
         update::State::Failed(e) if installing => {
-            if message(&format!("{e}\n\nOpen the download page instead?"), MB_ICONWARNING | MB_YESNO) == IDYES {
+            if message(&format!("{}\n\n{}", t(&e), t("Open the download page instead?")), MB_ICONWARNING | MB_YESNO) == IDYES {
                 open(update::PAGE);
             }
         }
         _ => {}
     }
-    show_page(st(|s| s.page).unwrap_or(0));
+    layout();
 }
 fn balloon(title: &str, text: &str) {
     // SAFETY: the struct is fully initialised and its texts NUL-terminated.
@@ -1009,13 +1523,6 @@ fn balloon(title: &str, text: &str) {
     }
 }
 
-fn set_text(i: usize, s: &str) {
-    let t = wide(s);
-    LOADING.with(|l| l.set(true));
-    // SAFETY: NUL-terminated text for our own control.
-    unsafe { SetWindowTextW(ctl(i), t.as_ptr()) };
-    LOADING.with(|l| l.set(false));
-}
 fn get_text(h: HWND) -> String {
     // SAFETY: buffer size matches what we pass.
     unsafe {
@@ -1026,68 +1533,32 @@ fn get_text(h: HWND) -> String {
     }
 }
 
-/// Puts the current profile and settings into the text boxes and the list.
-fn load_controls() {
-    let Some((draft, g, names, sel, page)) = st(|s| {
-        let names: Vec<_> = s.cfg.profiles.iter().map(|p| wide(p.title())).collect();
-        (s.draft.clone(), s.cfg.g.clone(), names, s.index(s.sel), s.page)
-    }) else { return };
-    for (i, d) in defs().iter().enumerate() {
-        match d.k {
-            K::Field(f) => set_text(i, &draft.f[f as usize]),
-            K::Global(x) => set_text(i, &g[x as usize]),
-            K::List => {
-                let l = ctl(i);
-                // SAFETY: standard list box messages; the text is only used by screen readers.
-                unsafe {
-                    let top = SendMessageW(l, LB_GETTOPINDEX, 0, 0);
-                    SendMessageW(l, WM_SETREDRAW, 0, 0);
-                    SendMessageW(l, LB_RESETCONTENT, 0, 0);
-                    for n in &names {
-                        SendMessageW(l, LB_ADDSTRING, 0, n.as_ptr() as isize);
-                    }
-                    SendMessageW(l, LB_SETTOPINDEX, top as usize, 0);
-                    SendMessageW(l, LB_SETCURSEL, sel, 0);
-                    SendMessageW(l, WM_SETREDRAW, 1, 0);
-                    InvalidateRect(l, null(), 1);
-                }
-            }
-            _ => {}
-        }
-    }
-    show_page(page); // which timer fields show depends on the profile
-}
-
 const TIMER_TICK: usize = 1;
 const TIMER_PREVIEW: usize = 2;
 /// Runs only while the mouse is over a button, to notice it leaving.
 const TIMER_HOT: usize = 3;
+const TIMER_UPDATE: usize = 4;
+/// Runs once, shortly after the last key press in a text box.
+const TIMER_APPLY: usize = 5;
 const MSG_RPC: u32 = WM_APP + 1;
 const MSG_TRAY: u32 = WM_APP + 2;
 const MSG_UPDATE: u32 = WM_APP + 3;
-const TIMER_UPDATE: usize = 4;
+const MSG_PICTURE: u32 = WM_APP + 4;
+const MSG_REBUILD: u32 = WM_APP + 5;
 
 /// Re-decides what to show and sets the next wake-up. No timer runs when nothing can change.
 fn evaluate() {
-    let next = st(|s| s.evaluate()).flatten();
+    let next = st(|s| s.tick()).flatten();
     // SAFETY: timers belong to our window.
     unsafe {
         match next {
             Some(ms) => { SetTimer(main_wnd(), TIMER_TICK, ms as u32, None); }
             None => { KillTimer(main_wnd(), TIMER_TICK); }
         }
-    }
-    refresh_status();
-}
-fn refresh_status() {
-    invalidate(Some(rc(FOOTER.0, FOOTER.1, FOOTER.2, FOOTER.3)));
-    for (i, d) in defs().iter().enumerate() {
-        if matches!(d.k, K::List | K::Power) {
-            // SAFETY: our own child windows.
-            unsafe { InvalidateRect(ctl(i), null(), 0) };
+        if IsWindowVisible(main_wnd()) != 0 {
+            layout();
         }
     }
-    invalidate(Some(rc(CARD.0, CARD.1, CARD.2, CARD.3)));
     tray(NIM_MODIFY);
 }
 
@@ -1112,23 +1583,22 @@ fn tray(op: u32) {
 fn hotkeys() {
     let Some(g) = st(|s| s.cfg.g.clone()) else { return };
     let mut bad = None;
-    for (id, k) in [(1, G::HotkeyToggle), (2, G::HotkeyNext)] {
-        let t = g[k as usize].trim();
+    for (id, which) in [(1, G::HotkeyToggle), (2, G::HotkeyNext)] {
+        let k = g[which as usize].trim();
         // SAFETY: hotkeys are registered to our own window.
         unsafe {
             UnregisterHotKey(main_wnd(), id);
-            if !t.is_empty() {
-                match live::parse_hotkey(t) {
+            if !k.is_empty() {
+                match live::parse_hotkey(k) {
                     Some((m, v)) if RegisterHotKey(main_wnd(), id, m | MOD_NOREPEAT, v) != 0 => {}
-                    Some(_) => bad = Some(format!("Another app already uses {t}.")),
-                    None => bad = Some(format!("\"{t}\" isn't a shortcut. Try Ctrl+Alt+H.")),
+                    Some(_) => bad = Some(tf("Another app already uses {0}.", &[k])),
+                    None => bad = Some(tf("\"{0}\" isn't a shortcut. Try Ctrl+Alt+H.", &[k])),
                 }
             }
         }
     }
     st(|s| s.note = bad);
 }
-
 fn show_window() {
     let h = main_wnd();
     // SAFETY: our own window.
@@ -1137,7 +1607,6 @@ fn show_window() {
         SetForegroundWindow(h);
     }
 }
-
 fn message(text: &str, flags: u32) -> i32 {
     let t = wide(text);
     // SAFETY: NUL-terminated strings.
@@ -1182,14 +1651,9 @@ fn menu(items: &[Item], at: Option<HWND>) -> Option<usize> {
         (r > 0).then_some(r as usize)
     }
 }
-fn pick(list: &[&str], current: usize, at: HWND) -> Option<usize> {
+fn pick(list: &[String], current: usize, at: HWND) -> Option<usize> {
     let items: Vec<Item> = list.iter().enumerate().map(|(i, t)| Item { checked: i == current, ..item(t, i + 1) }).collect();
     menu(&items, Some(at)).map(|i| i - 1)
-}
-
-fn save_and_show() {
-    st(|s| s.save_and_show());
-    evaluate();
 }
 fn toggle(on: Option<bool>) {
     st(|s| {
@@ -1217,14 +1681,14 @@ fn tray_menu() {
         (v, s.on)
     }) else { return };
     items.push(item("", 0));
-    items.push(item(if on { "Turn status off" } else { "Turn status on" }, 1));
-    items.push(item("Next profile", 2));
-    items.push(item("Open PresenceLoop", 3));
+    items.push(item(if on { t("Hide my status") } else { t("Show my status") }, 1));
+    items.push(item(t("Next status"), 2));
+    items.push(item(t("Open PresenceLoop"), 3));
     if let Some(l) = update_label() {
         items.push(item(&l, 5));
     }
     items.push(item("", 0));
-    items.push(item("Quit", 4));
+    items.push(item(t("Quit"), 4));
     match menu(&items, None) {
         Some(1) => toggle(None),
         Some(2) => next_profile(),
@@ -1243,7 +1707,9 @@ fn tray_menu() {
     }
 }
 
-fn file_dialog(save: bool, name: &str) -> Option<PathBuf> {
+enum File { Import, Export, Program }
+fn file_dialog(what: File, name: &str) -> Option<PathBuf> {
+    let save = matches!(what, File::Export);
     let mut buf = vec![0u16; 4096];
     if save {
         let safe: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(80).collect();
@@ -1251,7 +1717,11 @@ fn file_dialog(save: bool, name: &str) -> Option<PathBuf> {
             *a = b;
         }
     }
-    let filter = if save { w!("PresenceLoop profile\0*.tpp\0") } else { w!("Profiles (*.tpp, *.crp)\0*.tpp;*.crp;*.ini\0All files\0*.*\0") };
+    let filter = match what {
+        File::Export => w!("PresenceLoop (*.tpp)\0*.tpp\0"),
+        File::Import => w!("PresenceLoop, CustomRP (*.tpp, *.crp)\0*.tpp;*.crp;*.ini\0*.*\0*.*\0"),
+        File::Program => w!("*.exe\0*.exe\0"),
+    };
     // SAFETY: buffer length matches; all strings are static or outlive the call.
     unsafe {
         let mut o: OPENFILENAMEW = std::mem::zeroed();
@@ -1274,111 +1744,267 @@ fn import(path: &std::path::Path) {
     let data = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() < 4 << 20).and_then(|_| std::fs::read(path).ok());
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if !data.map_or(false, |b| st(|s| s.import(&String::from_utf8_lossy(&b), &name)).unwrap_or(false)) {
-        message("That file isn't a PresenceLoop or CustomRP profile.", MB_ICONWARNING);
+        message(t("That file isn't a PresenceLoop or CustomRP status."), MB_ICONWARNING);
     }
-    load_controls();
+    layout();
 }
-
 fn open(target: &str) {
     let t = wide(target);
     // SAFETY: `target` is always our own fixed address or our own settings folder.
     unsafe { ShellExecuteW(main_wnd(), w!("open"), t.as_ptr(), null(), null(), SW_SHOWNORMAL) };
 }
 
-fn clicked(i: usize) {
-    let Some(d) = defs().get(i) else { return };
-    let at = ctl(i);
-    match d.k {
-        K::Tab(n) => show_page(n),
-        K::Button(B::Save) => {
-            save_and_show();
-            redraw_controls();
+fn date_text(l: &SYSTEMTIME) -> String {
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute)
+}
+fn date_changed(d: D, set: bool, l: &SYSTEMTIME) {
+    st(|s| match d {
+        D::Start => s.draft.set(F::Start, &if set { date_text(l) } else { String::new() }),
+        D::End => s.draft.set(F::End, &if set { date_text(l) } else { String::new() }),
+        D::From | D::To => {
+            let now = s.draft.t(F::Hours).to_string();
+            let (a, b) = now.split_once('-').unwrap_or(("00:00", "24:00"));
+            let v = format!("{:02}:{:02}", l.wHour, l.wMinute);
+            let v = if d == D::From { format!("{v}-{}", b.trim()) } else { format!("{}-{v}", a.trim()) };
+            s.draft.set(F::Hours, &v);
         }
-        K::Power => toggle(None),
-        K::Button(B::New) => add_menu(Some(at)),
-        K::Button(B::Import) => import_dialog(),
-        K::Button(B::Update) => install_update(),
-        K::Button(B::Settings) => {
-            let now = st(|s| s.page).unwrap_or(0);
-            show_page(if now == SETTINGS { 0 } else { SETTINGS });
-        }
-        K::Button(B::Shuffle) => {
+    });
+    soon();
+}
+/// Applies the changes once the user stops typing.
+fn soon() {
+    // SAFETY: a timer on our own window.
+    unsafe { SetTimer(main_wnd(), TIMER_APPLY, 800, None) };
+    for a in [A::Verb, A::Big, A::Small, A::Timer, A::List] {
+        // SAFETY: our own child windows.
+        unsafe { InvalidateRect(ctl(a), null(), 0) };
+    }
+    layout();
+}
+/// Types `s` into the line of the card that is being edited, at the cursor.
+fn type_text(s: &str) {
+    let Bub::Line(i) = ui().bub else { return };
+    let c = ctl(A::Line(i));
+    let s = wide(s);
+    // SAFETY: NUL-terminated text for our own text box.
+    unsafe {
+        SetFocus(c);
+        SendMessageW(c, EM_REPLACESEL, 1, s.as_ptr() as isize);
+    }
+}
+fn program_menu(at: HWND) {
+    let Some(now) = st(|s| s.draft.t(F::Programs).to_string()) else { return };
+    let mut chosen: Vec<String> = live::program_list(&now).collect();
+    let open = sys::windowed_programs();
+    let mut items: Vec<Item> = open.iter().map(|(title, exe)| {
+        let title: String = title.chars().take(50).collect();
+        Item { checked: chosen.contains(exe), ..item(&format!("{title}\t{exe}"), 0) }
+    }).collect();
+    let more: Vec<String> = chosen.iter().filter(|c| !open.iter().any(|o| o.1 == **c)).cloned().collect();
+    items.extend(more.iter().map(|m| Item { checked: true, ..item(m, 0) }));
+    for (i, x) in items.iter_mut().enumerate() {
+        x.id = i + 1;
+    }
+    let n = items.len();
+    items.push(item("", 0));
+    items.push(item(t("Another app..."), n + 1));
+    items.push(item(t("None"), n + 2));
+    let pick = match menu(&items, Some(at)) {
+        Some(i) if i <= n => open.get(i - 1).map(|o| o.1.clone()).unwrap_or_else(|| more[i - 1 - open.len()].clone()),
+        Some(i) if i == n + 1 => match file_dialog(File::Program, "").and_then(|p| p.file_name().map(|f| f.to_string_lossy().to_lowercase())) {
+            Some(f) => f,
+            None => return,
+        },
+        Some(_) => return change(|s| s.draft.set(F::Programs, "")),
+        None => return,
+    };
+    match chosen.iter().position(|c| *c == pick) {
+        Some(i) => { chosen.remove(i); }
+        None => chosen.push(pick),
+    }
+    change(|s| s.draft.set(F::Programs, &chosen.join(", ")));
+}
+
+fn clicked(a: A) {
+    let at = ctl(a);
+    match a {
+        A::New => new_profile(),
+        A::Loop | A::Toggle(_) => {
+            let x = if let A::Toggle(x) = a { x } else { T::Rotation };
             st(|s| {
-                s.cfg.t[T::Shuffle as usize] = !s.cfg.on(T::Shuffle);
+                s.flip(x);
+                if x == T::Startup && !startup(&s.instance, s.cfg.on(x)) {
+                    s.cfg.t[x as usize] = false;
+                    s.note = Some(t("Windows didn't allow changing the startup entry.").into());
+                }
                 s.save();
             });
-            redraw_controls();
-        }
-        K::Button(B::Every) => {
-            let cur = st(|s| s.rotate_ms() as u64 / 1000).unwrap_or(0);
-            let names: Vec<&str> = EVERY.iter().map(|e| e.1).collect();
-            if let Some(n) = pick(&names, EVERY.iter().position(|e| e.0 == cur).unwrap_or(usize::MAX), at) {
-                st(|s| s.set_every(EVERY[n].0));
-                redraw_controls();
-                evaluate();
+            if x == T::Updates {
+                schedule_updates(true);
             }
-        }
-        K::Button(B::Portal) => open("https://discord.com/developers/applications"),
-        K::Button(B::Folder) => {
-            if let Some(p) = st(|s| { s.save(); s.path.parent().map(|p| p.to_string_lossy().into_owned()) }).flatten() {
-                open(&p);
+            if x == T::TopMost {
+                apply_look(main_wnd());
             }
+            evaluate();
         }
-        K::Button(B::Insert) => {
-            let items: Vec<Item> = live::TOKENS.iter().enumerate().map(|(i, (t, d))| item(&format!("{d}\t{t}"), i + 1)).collect();
+        A::Less | A::Longer => {
+            st(|s| {
+                let to = step_every(s.rotate_ms() as u64 / 1000, a == A::Longer);
+                s.set_every(to);
+            });
+            evaluate();
+        }
+        A::Settings => {
+            let page = !ui().page;
+            open_bubble(Bub::No);
+            UI.with(|u| u.set(Ui { page, rec: None, ..u.get() }));
+            layout();
+        }
+        A::Power => {
+            let showing = st(|s| s.on && s.active == Some(s.sel)).unwrap_or(false);
+            if showing { toggle(Some(false)) } else { st(|s| s.save_and_show()); evaluate() }
+        }
+        A::Update => install_update(),
+        A::Verb => open_bubble(Bub::Verb),
+        A::Big => open_bubble(Bub::Big),
+        A::Small => open_bubble(Bub::Small),
+        A::Timer => open_bubble(Bub::Timer),
+        A::Btn(_) => {
+            open_bubble(Bub::Btn);
+            // SAFETY: our own text box.
+            unsafe { SetFocus(ctl(A::Text(F::B1Text))) };
+        }
+        A::Extra => open_bubble(if ui().bub == Bub::Extra { Bub::No } else { Bub::Extra }),
+        A::Close => open_bubble(Bub::No),
+        A::PicPage(on) => {
+            let pages = st(|s| gallery(s).len().div_ceil(9).max(1)).unwrap_or(1);
+            UI.with(|u| u.set(Ui { pics: (u.get().pics + if on { 1 } else { pages - 1 }) % pages, ..u.get() }));
+            layout();
+        }
+        A::Pic(_) | A::RemovePic => {
+            let key = if a == A::RemovePic { String::new() } else { node(a).map(|n| n.text).unwrap_or_default() };
+            let f = if ui().bub == Bub::Small { F::SmallKey } else { F::LargeKey };
+            change(|s| s.draft.set(f, &key));
+        }
+        A::Symbol(i) => type_text(SYMBOLS[i as usize % 12]),
+        A::Live => {
+            let items: Vec<Item> = live::TOKENS.iter().enumerate().map(|(i, (k, d))| item(&format!("{}\t{k}", t(d)), i + 1)).collect();
             if let Some(n) = menu(&items, Some(at)) {
-                let page = st(|s| s.page).unwrap_or(0);
-                let last = st(|s| s.last_edit).unwrap_or(0);
-                let usable = |i: usize| defs().get(i).map_or(false, |d| d.pages & (1 << page) != 0 && matches!(d.k, K::Field(f) if !matches!(f, F::Title | F::AppId)));
-                let first = [F::Details, F::LargeText][page.min(1) as usize];
-                let target = if usable(last) { last } else { defs().iter().position(|d| d.k == K::Field(first)).unwrap_or(0) };
-                let t = wide(live::TOKENS[n - 1].0);
-                // SAFETY: inserts NUL-terminated text at the cursor of our own text box.
-                unsafe {
-                    SetFocus(ctl(target));
-                    SendMessageW(ctl(target), EM_REPLACESEL, 1, t.as_ptr() as isize);
-                }
+                type_text(live::TOKENS[n - 1].0);
             }
         }
-        K::Choice(c) => {
-            let list: &[&str] = match c { C::Type => &TYPES, C::Display => &DISPLAYS, C::Time => &TIMES };
-            let cur = st(|s| s.draft.c[c as usize]).unwrap_or(0);
-            if let Some(n) = pick(list, cur, at) {
-                st(|s| s.draft.c[c as usize] = n);
-                show_page(st(|s| s.page).unwrap_or(0));
+        A::Kind(k) => change(|s| s.draft.c[0] = k as usize),
+        A::Time(k) => change(|s| {
+            s.draft.c[2] = k as usize;
+            let l = sys::local_now();
+            if k == 5 && s.draft.t(F::Start).is_empty() && s.draft.t(F::End).is_empty() {
+                s.draft.set(F::Start, &format!("{:04}-{:02}-{:02} {:02}:{:02}", l.y, l.mo, l.d, l.h, l.mi));
+            }
+            if (k == 6 || k == 7) && s.draft.t(F::Minutes).is_empty() {
+                s.draft.set(F::Minutes, "60");
+            }
+            if k == 8 && s.draft.t(F::Elapsed).is_empty() {
+                s.draft.set(F::Elapsed, "99:59:59");
+            }
+        }),
+        A::Preset(m) => change(|s| s.draft.set(F::Minutes, &m.to_string())),
+        A::Program => program_menu(at),
+        A::Hours(on) => change(|s| s.draft.set(F::Hours, if on { "09:00-17:00" } else { "" })),
+        A::Day(i) => change(|s| {
+            let now = s.draft.t(F::Days).to_string();
+            let on: Vec<&str> = (0..7).filter(|&d| day_on(&now, d) != (d == i as usize)).map(|d| &WEEK[d][..3]).collect();
+            s.draft.set(F::Days, &if on.len() == 7 { String::new() } else { on.join(", ") });
+        }),
+        A::Shown => {
+            let list: Vec<String> = DISPLAYS.iter().map(|d| t(d).to_string()).collect();
+            if let Some(n) = pick(&list, st(|s| s.draft.c[1]).unwrap_or(0), at) {
+                change(|s| s.draft.c[1] = n);
             }
         }
-        K::Setting(x) => {
-            let cur = st(|s| s.cfg.s[x as usize]).unwrap_or(0);
-            if let Some(n) = pick(&options(x), cur, at) {
+        A::Duplicate => duplicate(),
+        A::Delete => delete_selected(),
+        A::Set(x) => {
+            let list: Vec<String> = options(x).into_iter().map(|o| t(o).to_string()).collect();
+            if let Some(n) = pick(&list, st(|s| s.cfg.s[x as usize]).unwrap_or(0), at) {
                 st(|s| {
                     s.cfg.s[x as usize] = n;
                     s.save();
                 });
-                if x == S::Pipe { evaluate() } else { apply_look(main_wnd()) }
-                redraw_controls();
-            }
-        }
-        K::Switch(t) => {
-            st(|s| {
-                s.flip(t);
-                if t == T::Startup && !startup(&s.instance, s.cfg.on(t)) {
-                    s.cfg.t[t as usize] = false;
-                    s.note = Some("Windows didn't allow changing the startup entry.".into());
+                match x {
+                    S::Pipe => evaluate(),
+                    S::Lang => {
+                        lang::choose(n);
+                        // SAFETY: posted, because this control is still busy with the click.
+                        unsafe { PostMessageW(main_wnd(), MSG_REBUILD, 0, 0) };
+                    }
+                    _ => apply_look(main_wnd()),
                 }
-                s.save();
-            });
-            if t == T::Updates {
-                schedule_updates(true);
             }
-            if t == T::TopMost {
-                apply_look(main_wnd());
-            }
-            redraw_controls();
-            evaluate();
         }
-        _ => {}
+        A::Idle => {
+            let list: Vec<String> = IDLE.iter().map(|m| if *m == 0 { t("Never").to_string() } else { tf("After {0} min", &[&m.to_string()]) }).collect();
+            let now = st(|s| s.cfg.number(G::IdleMinutes, 0, 0, 100_000)).unwrap_or(0) as u32;
+            if let Some(n) = pick(&list, IDLE.iter().position(|m| *m == now).unwrap_or(usize::MAX), at) {
+                change(|s| s.cfg.g[G::IdleMinutes as usize] = if IDLE[n] == 0 { String::new() } else { IDLE[n].to_string() });
+            }
+        }
+        A::Refresh => {
+            let list: Vec<String> = REFRESH.iter().map(|m| tf("Every {0} s", &[&m.to_string()])).collect();
+            let now = st(|s| s.refresh_ms() / 1000).unwrap_or(30) as u32;
+            if let Some(n) = pick(&list, REFRESH.iter().position(|m| *m == now).unwrap_or(usize::MAX), at) {
+                change(|s| s.cfg.g[G::RefreshSecs as usize] = REFRESH[n].to_string());
+            }
+        }
+        A::Key(g) => {
+            UI.with(|u| u.set(Ui { rec: if u.get().rec == Some(g) { None } else { Some(g) }, ..u.get() }));
+            layout();
+        }
+        A::Import => import_dialog(),
+        A::Folder => {
+            if let Some(p) = st(|s| { s.save(); s.path.parent().map(|p| p.to_string_lossy().into_owned()) }).flatten() {
+                open(&p);
+            }
+        }
+        A::List | A::Every | A::Line(_) | A::Text(_) | A::Date(_) | A::Label => {}
     }
+}
+
+/// A key pressed while a shortcut is being chosen. Escape gives up, Delete removes the shortcut.
+fn record(g: G, key: u16) {
+    if [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].contains(&key) {
+        return;
+    }
+    let mut text = Some(String::new());
+    if key == VK_ESCAPE {
+        text = None;
+    } else if key != VK_DELETE && key != VK_BACK {
+        // SAFETY: only reads the keyboard state of the message being handled.
+        let held = |k: u16| unsafe { GetKeyState(k as i32) < 0 };
+        let mut s = String::new();
+        for (k, name) in [(VK_CONTROL, "Ctrl+"), (VK_MENU, "Alt+"), (VK_SHIFT, "Shift+"), (VK_LWIN, "Win+")] {
+            if held(k) {
+                s.push_str(name);
+            }
+        }
+        match key {
+            0x30..=0x39 | 0x41..=0x5A => s.push(key as u8 as char),
+            0x70..=0x87 => s.push_str(&format!("F{}", key - 0x6F)),
+            _ => return,
+        }
+        if live::parse_hotkey(&s).is_none() {
+            return; // a letter alone would be taken away from every other app
+        }
+        text = Some(s);
+    }
+    UI.with(|u| u.set(Ui { rec: None, ..u.get() }));
+    if let Some(s) = text {
+        st(|st| {
+            st.cfg.g[g as usize] = s;
+            st.save();
+        });
+        hotkeys();
+    }
+    layout();
 }
 
 /// Looks once now (or shortly after launch) and then daily, but only while the setting is on.
@@ -1417,37 +2043,25 @@ fn set_hot(i: usize) {
     // SAFETY: our own windows and timer.
     unsafe {
         for c in [old, i] {
-            if c != usize::MAX {
-                InvalidateRect(ctl(c), null(), 0);
+            if let Some(a) = action(c.wrapping_add(FIRST_ID)) {
+                InvalidateRect(ctl(a), null(), 0);
             }
         }
         if i == usize::MAX { KillTimer(main_wnd(), TIMER_HOT); } else { SetTimer(main_wnd(), TIMER_HOT, 100, None); }
     }
-    invalidate(Some(rc(FOOTER.0, FOOTER.1, FOOTER.2, FOOTER.3)));
 }
 
-fn edited(i: usize) {
+fn edited(a: A) {
     if LOADING.with(|l| l.get()) {
         return;
     }
-    let Some(d) = defs().get(i) else { return };
-    let t = get_text(ctl(i));
-    match d.k {
-        K::Field(f) => {
-            st(|s| s.draft.f[f as usize] = t);
-            let (x, y, w, h) = PREVIEW;
-            invalidate(Some(rc(x, y, w, h)));
-            invalidate(Some(rc(FOOTER.0, FOOTER.1, FOOTER.2, FOOTER.3)));
-            if f == F::Title {
-                if let Some(l) = defs().iter().position(|d| d.k == K::List) {
-                    // SAFETY: our own child window.
-                    unsafe { InvalidateRect(ctl(l), null(), 0) };
-                }
-            }
-        }
-        K::Global(g) => { st(|s| s.cfg.g[g as usize] = t); }
-        _ => {}
-    }
+    let v = get_text(ctl(a));
+    match a {
+        A::Line(i) => st(|s| { let f = s.draft.lines()[i as usize]; s.draft.f[f as usize] = v }),
+        A::Text(f) => st(|s| s.draft.f[f as usize] = v),
+        _ => return,
+    };
+    soon();
 }
 
 /// Commands from the command line, either ours at launch or forwarded by a second copy.
@@ -1488,26 +2102,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     match msg {
         WM_CREATE => {
             MAIN.with(|m| m.set(h));
-            let inst = GetModuleHandleW(null());
-            for (i, d) in defs().iter().enumerate() {
-                let (class, style, text) = match d.k {
-                    K::Label => (w!("STATIC"), SS_NOPREFIX | SS_ENDELLIPSIS, d.text),
-                    K::Note => (w!("STATIC"), SS_NOPREFIX, d.text),
-                    K::Field(_) | K::Global(_) => (w!("EDIT"), WS_TABSTOP | ES_AUTOHSCROLL as u32, ""),
-                    K::List => (w!("LISTBOX"), WS_TABSTOP | WS_VSCROLL | (LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32, ""),
-                    _ => (w!("BUTTON"), WS_TABSTOP | BS_OWNERDRAW as u32, d.text),
-                };
-                let t = wide(text);
-                let c = CreateWindowExW(0, class, t.as_ptr(), WS_CHILD | style, 0, 0, 10, 10, h, (FIRST_ID + i) as HMENU, inst, null());
-                CONTROLS.with(|v| v.borrow_mut().push(c));
-                if matches!(d.k, K::Field(_) | K::Global(_)) {
-                    let hint = wide(d.text);
-                    SendMessageW(c, EM_SETCUEBANNER, 1, hint.as_ptr() as isize);
-                    SendMessageW(c, EM_SETLIMITTEXT, 1000, 0);
-                }
-            }
-            let l = ctl(find(K::List));
-            LISTPROC.with(|p| p.set(SetWindowLongPtrW(l, GWLP_WNDPROC, listproc as usize as isize)));
             DragAcceptFiles(h, 1);
             0
         }
@@ -1522,13 +2116,15 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             1
         }
-        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
+        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
             let p = PAL.with(|p| p.get());
             let dc = wp as HDC;
-            let (ink, back) = match msg {
-                WM_CTLCOLOREDIT => (p.text, p.field),
-                WM_CTLCOLORLISTBOX => (p.text, p.side),
-                _ => (p.dim, p.bg),
+            let n = action(GetDlgCtrlID(lp as HWND) as usize).and_then(node);
+            let (ink, back) = match n {
+                Some(n) if in_bubble(&n) => (PAPER.text, 0xFFFFFF),
+                Some(Node { a: A::Line(i), .. }) => (p.text, if ui().bub == Bub::Line(i) || GetFocus() == lp as HWND { p.hover } else { p.card }),
+                Some(Node { a: A::Every, .. }) => (p.text, p.card),
+                _ => (p.text, p.side),
             };
             SetTextColor(dc, bgr(ink));
             SetBkColor(dc, bgr(back));
@@ -1536,27 +2132,72 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_COMMAND => {
             let (id, code) = (wp & 0xFFFF, (wp >> 16) as u32 & 0xFFFF);
-            let i = id.wrapping_sub(FIRST_ID);
-            let Some(d) = defs().get(i) else { return 0 };
-            match (d.k, code) {
+            let Some(a) = action(id) else { return 0 };
+            let edit = matches!(a, A::Line(_) | A::Text(_) | A::Every);
+            match code {
                 // Arrow keys; the mouse is handled in listproc.
-                (K::List, LBN_SELCHANGE) => select_row(SendMessageW(ctl(i), LB_GETCURSEL, 0, 0).max(0) as usize),
-                (K::Field(_) | K::Global(_), EN_CHANGE) => edited(i),
-                (K::Field(_) | K::Global(_), EN_SETFOCUS | EN_KILLFOCUS) => {
-                    if code == EN_SETFOCUS {
-                        st(|s| s.last_edit = i);
-                    } else if matches!(d.k, K::Global(_)) {
-                        if matches!(d.k, K::Global(G::HotkeyToggle | G::HotkeyNext)) {
-                            hotkeys();
+                LBN_SELCHANGE if a == A::List => select_row(SendMessageW(ctl(a), LB_GETCURSEL, 0, 0).max(0) as usize),
+                EN_CHANGE if edit => edited(a),
+                EN_SETFOCUS if edit => match a {
+                    A::Line(i) => open_bubble(Bub::Line(i)),
+                    A::Every => {
+                        set_text(ctl(a), &st(|s| show_span(s.rotate_ms() as u64 / 1000)).unwrap_or_default());
+                        SendMessageW(ctl(a), EM_SETSEL, 0, -1);
+                    }
+                    _ => invalidate(None),
+                },
+                EN_KILLFOCUS if edit => {
+                    if a == A::Every {
+                        if let Some(v) = parse_span(&get_text(ctl(a))) {
+                            st(|s| s.set_every(v));
                         }
-                        st(|s| s.save());
+                        // The box shows its own wording again once the focus has really left.
+                        PostMessageW(h, MSG_PICTURE, 0, 0);
                         evaluate();
                     }
-                    invalidate(Some(rc(d.x - 1, d.y - 1, d.w + 2, d.h + 2)));
+                    invalidate(None);
                 }
-                (K::Button(_) | K::Tab(_) | K::Switch(_) | K::Power | K::Choice(_) | K::Setting(_), BN_CLICKED) => clicked(i),
+                BN_CLICKED if !edit && !matches!(a, A::List | A::Date(_)) => clicked(a),
                 _ => {}
             }
+            0
+        }
+        WM_NOTIFY => {
+            let n = &*(lp as *const NMHDR);
+            if let (Some(A::Date(d)), DTN_DATETIMECHANGE, false) = (action(n.idFrom), n.code, LOADING.with(|l| l.get())) {
+                let c = &*(lp as *const NMDATETIMECHANGE);
+                date_changed(d, c.dwFlags == GDT_VALID, &c.st);
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            SetFocus(h);
+            // A click between two controls of the bubble leaves it open.
+            let (x, y) = ((lp & 0xFFFF) as i32, (lp >> 16 & 0xFFFF) as i32);
+            let u = ui();
+            let inside = st(|s| {
+                let bh = bubble(s, &u).2;
+                let top = bubble_top(s, &u, bh);
+                x >= px(BX) && x < px(BX + BW) && y >= px(top) && y < px(top + bh)
+            }).unwrap_or(false);
+            if u.bub == Bub::No || !inside {
+                open_bubble(Bub::No);
+            }
+            0
+        }
+        MSG_PICTURE => {
+            if IsWindowVisible(h) != 0 {
+                layout();
+            }
+            0
+        }
+        MSG_REBUILD => {
+            for (_, c) in CONTROLS.with(|c| c.take()) {
+                DestroyWindow(c);
+            }
+            NODES.with(|n| n.borrow_mut().clear());
+            hotkeys();
+            evaluate();
             0
         }
         WM_TIMER => {
@@ -1567,23 +2208,28 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             } else if wp == TIMER_HOT {
                 let mut pt = POINT { x: 0, y: 0 };
                 GetCursorPos(&mut pt);
-                if WindowFromPoint(pt) != ctl(HOT.with(|h| h.get())) {
+                if WindowFromPoint(pt) != action(HOT.with(|h| h.get()).wrapping_add(FIRST_ID)).map_or(null_mut(), ctl) {
                     set_hot(usize::MAX);
                 }
+            } else if wp == TIMER_APPLY {
+                apply();
             } else {
-                if st(|s| s.rotating()).unwrap_or(false) {
-                    InvalidateRect(ctl(find(K::List)), null(), 0);
-                    invalidate(Some(rc(CARD.0, CARD.1, CARD.2, CARD.3)));
-                }
                 st(|s| s.sample_cpu());
-                let (x, y, w, hh) = PREVIEW;
-                invalidate(Some(rc(x, y, w, hh)));
+                InvalidateRect(ctl(A::Timer), null(), 0);
+                if st(|s| s.rotating()).unwrap_or(false) {
+                    redraw_list();
+                }
+                if st(|s| live::is_live(&s.draft)).unwrap_or(false) {
+                    sync_texts();
+                    InvalidateRect(ctl(A::Verb), null(), 0);
+                }
             }
             0
         }
         MSG_RPC => {
             let fresh = st(|s| s.connection_changed()).unwrap_or(false);
-            if fresh { evaluate() } else { refresh_status() }
+            let _ = fresh;
+            evaluate();
             0
         }
         MSG_UPDATE => {
@@ -1627,7 +2273,13 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_SHOWWINDOW => {
             // The once-a-second preview only runs while someone can see it.
-            if wp != 0 { SetTimer(h, TIMER_PREVIEW, 1000, None); } else { KillTimer(h, TIMER_PREVIEW); }
+            if wp != 0 {
+                SetTimer(h, TIMER_PREVIEW, 1000, None);
+                img::retry();
+                PostMessageW(h, MSG_PICTURE, 0, 0);
+            } else {
+                KillTimer(h, TIMER_PREVIEW);
+            }
             0
         }
         WM_SIZE => {
@@ -1656,12 +2308,13 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             1
         }
         WM_SETCURSOR => {
-            let i = (GetDlgCtrlID(wp as HWND) as usize).wrapping_sub(FIRST_ID);
-            let button = defs().get(i).map_or(false, |d| !matches!(d.k, K::Label | K::Note | K::Field(_) | K::Global(_) | K::List));
-            set_hot(if button { i } else { usize::MAX });
+            let id = GetDlgCtrlID(wp as HWND) as usize;
+            let button = action(id).map_or(false, |a| !matches!(a, A::List | A::Every | A::Line(_) | A::Text(_) | A::Date(_)));
+            set_hot(if button && wp as HWND != h { id - FIRST_ID } else { usize::MAX });
             DefWindowProcW(h, msg, wp, lp)
         }
         WM_CLOSE => {
+            open_bubble(Bub::No);
             st(|s| s.save());
             if st(|s| s.cfg.on(T::CloseToTray)).unwrap_or(false) {
                 ShowWindow(h, SW_HIDE);
@@ -1739,6 +2392,7 @@ pub fn main() {
             return;
         }
 
+        lang::set_system(&sys::language());
         let path = sys::config_path(&instance);
         if !path.exists() {
             // Renamed from TinyPresence: carry the settings over once, leaving the old file alone.
@@ -1751,10 +2405,11 @@ pub fn main() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
             Err(e) => {
                 // Don't start with blank settings: saving would overwrite the real ones.
-                message(&format!("Couldn't read your settings, so PresenceLoop stopped to keep them safe.\n\n{}\n{e}", path.display()), MB_ICONERROR);
+                message(&format!("{}\n\n{}\n{e}", t("Couldn't read your settings, so PresenceLoop stopped to keep them safe."), path.display()), MB_ICONERROR);
                 return;
             }
         };
+        lang::choose(cfg.s[S::Lang as usize]);
         let mut s = St::new(path, instance, cfg);
         let old_name = run_name(&s.instance).replace("PresenceLoop", "TinyPresence");
         let was_old = sys::startup_enabled(&old_name);
@@ -1768,6 +2423,8 @@ pub fn main() {
         }
         let hidden = s.cfg.on(T::StartHidden) || args.iter().any(|a| a == "--tray");
         STATE.with(|x| *x.borrow_mut() = Some(s));
+        let dates = INITCOMMONCONTROLSEX { dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_DATE_CLASSES };
+        InitCommonControlsEx(&dates);
 
         let inst = GetModuleHandleW(null());
         let wc = WNDCLASSEXW {
@@ -1789,7 +2446,7 @@ pub fn main() {
         let h = CreateWindowExW(0, class.as_ptr(), w!("PresenceLoop - Custom Discord Rich Presence (RPC)"), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             CW_USEDEFAULT, CW_USEDEFAULT, 1003, 649, null_mut(), null_mut(), inst, null());
         if h.is_null() {
-            message("Windows couldn't create the window.", MB_ICONERROR);
+            message(t("Windows couldn't create the window."), MB_ICONERROR);
             return;
         }
         let dc = GetDC(h);
@@ -1800,8 +2457,11 @@ pub fn main() {
             dpi = f(h) as i32;
         }
         DPI.with(|d| d.set(dpi.max(96)));
+        let target = h as usize;
+        img::start(move || {
+            PostMessageW(target as HWND, MSG_PICTURE, 0, 0);
+        });
         apply_look(h);
-        load_controls();
         tray(NIM_ADD);
         hotkeys();
         let target = h as usize;
@@ -1821,11 +2481,15 @@ pub fn main() {
 
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            if let (Some(g), true) = (ui().rec, matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)) {
+                record(g, m.wParam as u16);
+                continue;
+            }
             if m.message == WM_KEYDOWN {
                 let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
                 if ctrl && m.wParam == b'S' as usize {
-                    save_and_show();
-                    redraw_controls();
+                    st(|s| s.save_and_show());
+                    evaluate();
                     continue;
                 }
                 if ctrl && m.wParam == b'D' as usize {
@@ -1836,11 +2500,20 @@ pub fn main() {
                     rename();
                     continue;
                 }
+                if m.wParam == VK_ESCAPE as usize {
+                    if ui().page { clicked(A::Settings) } else { open_bubble(Bub::No) }
+                    SetFocus(ctl(A::List));
+                    continue;
+                }
                 if m.wParam == VK_RETURN as usize {
-                    let id = GetDlgCtrlID(m.hwnd) as usize;
-                    match defs().get(id.wrapping_sub(FIRST_ID)).map(|d| d.k) {
-                        Some(K::Field(_) | K::List) => save_and_show(),
-                        Some(K::Global(_)) => { SetFocus(h); }
+                    match action(GetDlgCtrlID(m.hwnd) as usize) {
+                        Some(A::List) => show_row(st(|s| s.index(s.sel)).unwrap_or(0)),
+                        Some(A::Line(_)) => {
+                            open_bubble(Bub::No);
+                            SetFocus(h);
+                        }
+                        Some(A::Text(_)) => apply(),
+                        Some(A::Every | A::Date(_)) => { SetFocus(h); }
                         Some(_) => { SendMessageW(m.hwnd, BM_CLICK, 0, 0); }
                         None => {}
                     }

@@ -1,5 +1,6 @@
 //! Turns a profile into what Discord should show right now, and decides which profile that is.
 use crate::json::quote;
+use crate::lang::{tr, trf};
 use crate::model::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -98,11 +99,11 @@ fn token(t: &str, c: &Ctx) -> Option<String> {
         "time" => format!("{:02}:{:02}", l.h, l.mi),
         "time12" => format!("{}:{:02} {}", (l.h + 11) % 12 + 1, l.mi, if l.h < 12 { "AM" } else { "PM" }),
         "date" => format!("{:04}-{:02}-{:02}", l.y, l.mo, l.d),
-        "weekday" => WEEKDAYS[l.wd as usize % 7].into(),
+        "weekday" => tr(WEEKDAYS[l.wd as usize % 7]).into(),
         "day" => l.d.to_string(),
-        "month" => MONTHS[(l.mo as usize + 11) % 12].into(),
+        "month" => tr(MONTHS[(l.mo as usize + 11) % 12]).into(),
         "year" => l.y.to_string(),
-        "greeting" => match l.h { 5..=11 => "Good morning", 12..=17 => "Good afternoon", _ => "Good evening" }.into(),
+        "greeting" => match l.h { 5..=11 => tr("Good morning"), 12..=17 => tr("Good afternoon"), _ => tr("Good evening") }.into(),
         "cpu" => format!("{}%", c.cpu),
         "ram" => format!("{}%", c.ram),
         "battery" => c.battery.map_or("AC power".into(), |b| format!("{b}%")),
@@ -159,46 +160,52 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         let s = expand(p.t(f), c);
         let s = s.trim();
         if s.encode_utf16().count() > max {
-            w.push(format!("{label} is cut to {max} characters."));
+            w.push(trf("{0} is cut to {1} characters.", &[tr(label), &max.to_string()]));
         }
         let s = cut16(s, max);
         if s.encode_utf16().count() == 1 {
-            w.push(format!("{label} needs at least 2 characters."));
+            w.push(trf("{0} needs at least 2 characters.", &[tr(label)]));
             return String::new();
         }
         s
     };
     v.name = text(F::Name, "Activity name", 128, &mut w);
-    v.details = text(F::Details, "Details", 128, &mut w);
-    v.state = text(F::State, "State", 128, &mut w);
-    v.large[1] = text(F::LargeText, "Large image text", 128, &mut w);
-    v.small[1] = text(F::SmallText, "Small image text", 128, &mut w);
+    v.details = text(F::Details, "First line", 128, &mut w);
+    v.state = text(F::State, "Second line", 128, &mut w);
+    v.large[1] = text(F::LargeText, "Picture text", 128, &mut w);
+    v.small[1] = text(F::SmallText, "Small picture text", 128, &mut w);
     let url = |f: F, label: &str, max: usize, w: &mut Vec<String>| {
         let s = expand(p.t(f), c);
         if s.trim().is_empty() {
             return String::new();
         }
         check_url(&s, max).unwrap_or_else(|| {
-            w.push(format!("{label} isn't a valid web link."));
+            w.push(trf("{0} isn't a valid web link.", &[tr(label)]));
             String::new()
         })
     };
-    v.details_url = url(F::DetailsUrl, "Details link", 256, &mut w);
-    v.state_url = url(F::StateUrl, "State link", 256, &mut w);
-    v.large[2] = url(F::LargeUrl, "Large image link", 256, &mut w);
-    v.small[2] = url(F::SmallUrl, "Small image link", 256, &mut w);
-    for (f, label, slot) in [(F::LargeKey, "Large image", 0), (F::SmallKey, "Small image", 1)] {
+    v.details_url = url(F::DetailsUrl, "First line link", 256, &mut w);
+    v.state_url = url(F::StateUrl, "Second line link", 256, &mut w);
+    v.large[2] = url(F::LargeUrl, "Picture link", 256, &mut w);
+    v.small[2] = url(F::SmallUrl, "Small picture link", 256, &mut w);
+    for (f, label, slot) in [(F::LargeKey, "Picture", 0), (F::SmallKey, "Small picture", 1)] {
         let s = expand(p.t(f), c);
         let s = s.trim();
         let key = if s.contains("://") { check_url(s, 256) } else { (s.encode_utf16().count() <= 256).then(|| s.to_string()) };
         let key = key.unwrap_or_else(|| {
-            w.push(format!("{label}: the link is invalid or too long."));
+            w.push(trf("{0} isn't a valid web link.", &[tr(label)]));
             String::new()
         });
+        let low = key.to_ascii_lowercase();
+        if low.contains("discordapp.") && low.contains("/attachments/") {
+            w.push(tr("Links copied from a Discord chat stop working after a day. Use a picture hosted elsewhere.").into());
+        } else if !key.is_empty() && !key.contains("://") && p.t(F::AppId).is_empty() {
+            w.push(trf("\"{0}\" isn't a link. Picture names only work with your own Discord app ID.", &[&key]));
+        }
         if slot == 0 { v.large[0] = key } else { v.small[0] = key }
     }
     if v.large[0].is_empty() && !v.small[0].is_empty() {
-        w.push("The small image only shows together with a large one.".into());
+        w.push(tr("The small picture only shows together with a big one.").into());
     }
     for (t, u, n) in [(F::B1Text, F::B1Url, 1), (F::B2Text, F::B2Url, 2)] {
         let label = expand(p.t(t), c);
@@ -206,12 +213,12 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         if label.is_empty() && p.t(u).is_empty() {
             continue;
         }
-        let link = url(u, &format!("Button {n} link"), 512, &mut w);
+        let link = url(u, ["Button 1 link", "Button 2 link"][n - 1], 512, &mut w);
         if label.is_empty() || p.t(u).is_empty() {
-            w.push(format!("Button {n} needs both a text and a link."));
+            w.push(tr("A button needs both a text and a link.").into());
         } else if !link.is_empty() {
             if label.len() > 31 {
-                w.push(format!("Button {n} text is too long and gets cut."));
+                w.push(tr("The button text is too long and gets cut.").into());
             }
             v.buttons.push((cut8(label, 31), link));
         }
@@ -221,11 +228,11 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         (Some(a), Some(b)) => {
             v.party = Some((a, b.max(a)));
             if v.state.is_empty() {
-                w.push("Party size only shows next to a State text.".into());
+                w.push(tr("The group size only shows next to the second line.").into());
             }
         }
         (None, None) if p.t(F::PartySize).is_empty() && p.t(F::PartyMax).is_empty() => {}
-        _ => w.push("Party needs two numbers above 0.".into()),
+        _ => w.push(tr("The group size needs two numbers above 0.").into()),
     }
     let minutes = num(F::Minutes).map(|m| m.min(60 * 24 * 365) as i64 * 60_000);
     match p.c[2] {
@@ -241,19 +248,19 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
                 match parse_date(p.t(f)).and_then(c.to_utc) {
                     Some(ms) if slot == 0 => v.start = Some(ms),
                     Some(ms) => v.end = Some(ms),
-                    None => w.push(format!("{label} should look like 2027-12-31 18:30.")),
+                    None => w.push(trf("{0} should look like 2027-12-31 18:30.", &[tr(label)])),
                 }
             }
             if let (Some(a), Some(b)) = (v.start, v.end) {
                 if b <= a {
-                    w.push("End must be after Start.".into());
+                    w.push(tr("The end must be after the start.").into());
                     v.end = None;
                 }
             }
         }
         6 => match minutes {
             Some(m) => v.end = Some(c.shown_ms + m),
-            None => w.push("Set how many minutes the countdown lasts.".into()),
+            None => w.push(tr("Set how many minutes it lasts.").into()),
         },
         7 => match minutes {
             Some(m) => {
@@ -261,7 +268,11 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
                 v.start = Some(s);
                 v.end = Some(s + m);
             }
-            None => w.push("Set how many minutes the progress bar lasts.".into()),
+            None => w.push(tr("Set how many minutes it lasts.").into()),
+        },
+        8 => match parse_span(p.t(F::Elapsed)) {
+            Some(s) => v.start = Some((c.shown_ms - s as i64 * 1000).max(1000)),
+            None => w.push(tr("Type a time such as 627:17:36.").into()),
         },
         _ => {}
     }
@@ -282,6 +293,10 @@ pub fn check_url(s: &str, max: usize) -> Option<String> {
 }
 
 impl View {
+    /// Nothing worth showing to anyone yet.
+    pub fn blank(&self) -> bool {
+        self.name.is_empty() && self.details.is_empty() && self.state.is_empty() && self.large[0].is_empty()
+    }
     /// The `activity` object Discord expects.
     pub fn json(&self) -> String {
         let mut o = format!("{{\"type\":{},\"status_display_type\":{}", TYPE_CODES[self.kind.min(3)], DISPLAY_CODES[self.display.min(2)]);
@@ -462,7 +477,7 @@ mod tests {
     #[test]
     fn payload() {
         let mut p = Profile::default();
-        for (f, v) in [(F::Name, "My \"app\""), (F::Details, "x"), (F::State, "ok \\ {time}"), (F::PartySize, "5"), (F::PartyMax, "2"),
+        for (f, v) in [(F::AppId, "123456789012345678"), (F::Name, "My \"app\""), (F::Details, "x"), (F::State, "ok \\ {time}"), (F::PartySize, "5"), (F::PartyMax, "2"),
             (F::LargeKey, "logo"), (F::B1Text, "Site"), (F::B1Url, "example.com/a"), (F::B2Text, "Bad"), (F::B2Url, "javascript://x"),
             (F::Start, "2027-01-01"), (F::End, "2026-01-01")] {
             p.set(f, v);
@@ -492,6 +507,9 @@ mod tests {
         assert_eq!(v.state.encode_utf16().count(), 128);
         assert_eq!(v.buttons[0].0.len(), 30);
         assert_eq!((v.start, v.end), (Some(c.now_ms - 10_000), Some(c.now_ms + 50_000)));
+        p.c[2] = 8;
+        p.set(F::Elapsed, "627:17:36");
+        assert_eq!(build(&p, &c).start, Some(c.shown_ms - 2_258_256_000));
         p.c[2] = 4;
         assert_eq!(build(&p, &c).start, utc(Local { h: 0, mi: 0, s: 0, ..c.local }));
     }

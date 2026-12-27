@@ -14,7 +14,7 @@ pub struct Canvas {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Play, Loop, Shuffle, Plus, Gear, Down }
+pub enum Icon { Plus, Minus, Close, Check, Sliders, Left, Right }
 
 impl Canvas {
     /// An off-screen picture of `r`, in the same coordinates as `target`.
@@ -52,6 +52,10 @@ impl Canvas {
 
     /// Fills wherever `dist` is negative, with one pixel of smoothing at the edge.
     fn shape(&mut self, b: [f32; 4], c: u32, dist: impl Fn(f32, f32) -> f32) {
+        self.paint_with(b, |x, y| (dist(x, y), c, 255));
+    }
+    /// `f` gives the distance to the edge, a colour already multiplied by its opacity, and that opacity.
+    fn paint_with(&mut self, b: [f32; 4], f: impl Fn(f32, f32) -> (f32, u32, u32)) {
         let r = self.r;
         let (w, h) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
         // SAFETY: `bits` points at w*h pixels owned by us; GdiFlush makes earlier text land first.
@@ -64,13 +68,14 @@ impl Canvas {
         for y in (b[1].floor() as i32 - 1).max(r.top)..(b[3].ceil() as i32 + 1).min(r.bottom) {
             let line = (y - r.top) as usize * w;
             for x in x0..x1 {
-                let a = (0.5 - dist(x as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
+                let (d, c, opacity) = f(x as f32 + 0.5, y as f32 + 0.5);
+                let a = (0.5 - d).clamp(0.0, 1.0);
                 if a <= 0.0 {
                     continue;
                 }
                 let p = &mut px[line + (x - r.left) as usize];
                 let a = (a * 256.0) as u32;
-                let mix = |s: u32| ((c >> s & 255) * a + (*p >> s & 255) * (256 - a)) >> 8 << s;
+                let mix = |s: u32| (((c >> s & 255) * a + (*p >> s & 255) * (256 - a * opacity / 255)) >> 8).min(255) << s;
                 *p = mix(16) | mix(8) | mix(0);
             }
         }
@@ -98,8 +103,38 @@ impl Canvas {
         let b = [r.left as f32 + line, r.top as f32 + line, r.right as f32 - line, r.bottom as f32 - line];
         self.rounded(b, rad - line, inside);
     }
+    /// A square standing on its corner.
+    pub fn diamond(&mut self, x: f32, y: f32, rad: f32, c: u32) {
+        self.shape([x - rad, y - rad, x + rad, y + rad], c, |a, b| ((a - x).abs() + (b - y).abs() - rad) * 0.7);
+    }
     pub fn dot(&mut self, x: f32, y: f32, rad: f32, c: u32) {
         self.shape([x - rad, y - rad, x + rad, y + rad], c, |a, b| (a - x).hypot(b - y) - rad);
+    }
+    /// A picture stretched over `r` with rounded corners. `dim` darkens it, from 0 (black) to 256.
+    pub fn picture(&mut self, r: RECT, rad: f32, p: &crate::img::Pic, dim: u32) {
+        let (hw, hh) = ((r.right - r.left) as f32 / 2.0, (r.bottom - r.top) as f32 / 2.0);
+        let (cx, cy) = (r.left as f32 + hw, r.top as f32 + hh);
+        let rad = rad.min(hw).min(hh).max(0.0);
+        let (sx, sy) = (p.w as f32 / (hw * 2.0), p.h as f32 / (hh * 2.0));
+        // Averages several points when shrinking, so small thumbnails stay clean.
+        let n = (sx.max(sy).ceil() as i32).clamp(1, 6);
+        self.paint_with([r.left as f32, r.top as f32, r.right as f32, r.bottom as f32], |x, y| {
+            let (dx, dy) = ((x - cx).abs() - hw + rad, (y - cy).abs() - hh + rad);
+            let d = dx.max(dy).min(0.0) + dx.max(0.0).hypot(dy.max(0.0)) - rad;
+            let mut sum = [0u32; 4];
+            for j in 0..n {
+                for i in 0..n {
+                    let at = |v: i32| (v as f32 + 0.5) / n as f32 - 0.5;
+                    let c = p.at((x + at(i) - r.left as f32) * sx - 0.5, (y + at(j) - r.top as f32) * sy - 0.5);
+                    for k in 0..4 {
+                        sum[k] += c[k];
+                    }
+                }
+            }
+            let c = sum.map(|v| v / (n * n) as u32);
+            let k = |v: u32| (v * dim >> 8).min(255);
+            (d, k(c[0]) << 16 | k(c[1]) << 8 | k(c[2]), c[3])
+        });
     }
     pub fn line(&mut self, a: (f32, f32), b: (f32, f32), w: f32, c: u32) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -109,51 +144,23 @@ impl Canvas {
             (x - a.0 - t * dx).hypot(y - a.1 - t * dy) - w / 2.0
         });
     }
-    fn triangle(&mut self, p: [(f32, f32); 3], c: u32) {
-        let xs = p.map(|q| q.0);
-        let ys = p.map(|q| q.1);
-        let min = |v: [f32; 3]| v[0].min(v[1]).min(v[2]);
-        let max = |v: [f32; 3]| v[0].max(v[1]).max(v[2]);
-        self.shape([min(xs), min(ys), max(xs), max(ys)], c, |x, y| {
-            let mut d = f32::MIN;
-            for i in 0..3 {
-                let (a, b) = (p[i], p[(i + 1) % 3]);
-                let (ex, ey) = (b.0 - a.0, b.1 - a.1);
-                d = d.max(((x - a.0) * ey - (y - a.1) * ex) / ex.hypot(ey).max(0.001));
-            }
-            d
-        });
-    }
-
     /// Draws an icon centred on (x, y); `s` is one layout unit in pixels.
     pub fn icon(&mut self, i: Icon, x: f32, y: f32, s: f32, c: u32) {
         let w = 1.6 * s;
         let mut l = |a: f32, b: f32, d: f32, e: f32| self.line((x + a * s, y + b * s), (x + d * s, y + e * s), w, c);
         match i {
             Icon::Plus => { l(-5.0, 0.0, 5.0, 0.0); l(0.0, -5.0, 0.0, 5.0); }
-            Icon::Down => { l(-4.0, -2.0, 0.0, 2.0); l(0.0, 2.0, 4.0, -2.0); }
-            Icon::Shuffle => {
-                l(-7.0, -4.0, -3.0, -4.0); l(-3.0, -4.0, 3.0, 4.0); l(3.0, 4.0, 7.0, 4.0);
-                l(-7.0, 4.0, -3.0, 4.0); l(-3.0, 4.0, 3.0, -4.0); l(3.0, -4.0, 7.0, -4.0);
-                l(5.0, -6.0, 7.0, -4.0); l(5.0, -2.0, 7.0, -4.0); l(5.0, 2.0, 7.0, 4.0); l(5.0, 6.0, 7.0, 4.0);
-            }
-            Icon::Loop => {
-                // Two rounded arrows chasing each other.
-                l(-3.0, -4.0, 6.0, -4.0); l(4.0, -6.5, 6.5, -4.0); l(4.0, -1.5, 6.5, -4.0);
-                l(-6.0, -1.0, -5.0, -3.2); l(-5.0, -3.2, -3.0, -4.0);
-                l(3.0, 4.0, -6.0, 4.0); l(-4.0, 6.5, -6.5, 4.0); l(-4.0, 1.5, -6.5, 4.0);
-                l(6.0, 1.0, 5.0, 3.2); l(5.0, 3.2, 3.0, 4.0);
-            }
-            Icon::Gear => {
-                for k in 0..8 {
-                    let a = k as f32 * std::f32::consts::FRAC_PI_4;
-                    l(a.cos() * 5.0, a.sin() * 5.0, a.cos() * 6.6, a.sin() * 6.6);
+            Icon::Minus => l(-5.0, 0.0, 5.0, 0.0),
+            Icon::Close => { l(-4.0, -4.0, 4.0, 4.0); l(-4.0, 4.0, 4.0, -4.0); }
+            Icon::Check => { l(-4.0, 0.2, -1.2, 3.0); l(-1.2, 3.0, 4.2, -3.0); }
+            Icon::Left => { l(2.0, -4.0, -2.0, 0.0); l(-2.0, 0.0, 2.0, 4.0); }
+            Icon::Right => { l(-2.0, -4.0, 2.0, 0.0); l(2.0, 0.0, -2.0, 4.0); }
+            Icon::Sliders => {
+                l(-6.0, -3.0, 1.0, -3.0); l(6.0, -3.0, 6.0, -3.0); l(-6.0, 3.0, -6.0, 3.0); l(-1.0, 3.0, 6.0, 3.0);
+                for (a, b) in [(3.5, -3.0), (-3.5, 3.0)] {
+                    self.shape([x - 8.0 * s, y - 8.0 * s, x + 8.0 * s, y + 8.0 * s], c, |p, q| ((p - x - a * s).hypot(q - y - b * s) - 1.9 * s).abs() - 0.8 * s);
                 }
-                self.shape([x - 8.0 * s, y - 8.0 * s, x + 8.0 * s, y + 8.0 * s], c, |a, b| {
-                    ((a - x).hypot(b - y) - 3.8 * s).abs() - 1.3 * s
-                });
             }
-            Icon::Play => self.triangle([(x - 3.5 * s, y + 5.0 * s), (x - 3.5 * s, y - 5.0 * s), (x + 5.0 * s, y)], c),
         }
     }
 }

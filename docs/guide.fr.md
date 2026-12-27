@@ -1,0 +1,58 @@
+# Guide de PresenceLoop
+
+[English](guide.md) · [Retour au début](../README.fr.md)
+
+## Images
+
+Collez un lien vers une image ou un GIF. Les images déjà utilisées restent dans le sélecteur.
+
+- Discord n'accepte que des liens : un fichier de votre ordinateur doit d'abord être en ligne.
+- Les liens copiés depuis une conversation Discord ne marchent plus après un jour.
+- Pour utiliser des fichiers envoyés sur Discord, créez votre propre application sur le [portail développeur](https://discord.com/developers/applications), ajoutez-les dans **Rich Presence > Art Assets**, puis collez son **Application ID** (jamais un token ni un secret) dans **Plus d'options > ID d'app Discord**. Ils apparaissent alors dans le sélecteur.
+- L'aperçu ne sait pas afficher tous les formats, comme le WebP sur Windows. Discord peut quand même l'afficher.
+
+## Plusieurs statuts
+
+| Souris | Clavier | Action |
+|---|---|---|
+| Clic | Entrée | L'afficher |
+| Case à cocher | Espace | Ajouter au défilement ou en retirer |
+| Glisser | Alt+Haut / Alt+Bas | Changer l'ordre |
+| Clic droit | Touche Menu | Toutes les actions |
+| | F2, Ctrl+D, Suppr | Renommer, dupliquer, supprimer |
+
+La colonne clavier concerne Windows.
+
+**Défilement auto** affiche les statuts cochés à tour de rôle. Utilisez − et +, ou cliquez sur la durée et tapez `45`, `1m30` ou `2h` (5 secondes au minimum). Il attend pendant que vous modifiez le statut affiché.
+
+Dans **Plus d'options**, un statut peut s'afficher tout seul avec une app, ou à certaines heures et certains jours. Si plusieurs correspondent, le plus haut dans la liste gagne. Un choix à la main l'emporte jusqu'à ce que la situation change.
+
+## Texte dynamique
+
+Utilisez **Insérer un texte dynamique**, ou tapez : `{time}` `{time12}` `{date}` `{weekday}` `{day}` `{month}` `{year}` `{greeting}` `{cpu}` `{ram}` `{battery}` `{uptime}` `{shown}` `{countdown:2027-12-25}` `{days:2027-12-25}` `{since:2020-01-01}` `{random:un|deux|trois}`
+
+## Venir de CustomRP
+
+Enregistrez votre preset dans CustomRP, puis déposez le fichier `.crp` sur la fenêtre. Quittez CustomRP avant, pour ne pas afficher deux statuts.
+
+## Rien ne s'affiche ?
+
+Activez le partage d'activité dans les réglages de confidentialité des activités de Discord. Discord vous cache vos propres boutons ; vos amis, eux, les voient.
+
+## Ligne de commande (Windows)
+
+`--profile "Nom"`, `--next`, `--on`, `--off`, `--toggle`, `--quit`, `--tray`. Ces options pilotent la copie déjà ouverte.
+`--instance Nom` lance une copie séparée avec ses propres réglages, pour afficher un deuxième statut.
+
+## Ce qu'elle touche
+
+- **L'app Discord :** le canal local `discord-ipc-N`. Aucun token n'est demandé.
+- **Images :** quand la fenêtre est ouverte, l'aperçu charge vos liens d'images depuis leurs sites, et votre photo de profil et vos images envoyées depuis Discord. Désactivez **Charger les images** pour l'éviter.
+- **Mises à jour :** si **Chercher les mises à jour** est activé, l'app lit la dernière version de ce projet sur GitHub au lancement puis une fois par jour. Elle ne télécharge et ne remplace le programme que si vous appuyez sur le bouton, après avoir vérifié le fichier avec le SHA-256 publié.
+- **Réglages :** `%APPDATA%\PresenceLoop\PresenceLoop.ini` sur Windows, `~/Library/Application Support/PresenceLoop/PresenceLoop.ini` sur Mac. Sur Windows, pour une version portable, mettez un fichier `PresenceLoop.ini` à côté du programme.
+- **Démarrage :** une entrée dans la clé `Run` de votre utilisateur Windows, ou un élément d'ouverture sur Mac, seulement si vous l'activez.
+- **Programmes ouverts :** leurs noms, pour les règles liées à une app, et les titres des fenêtres seulement pour lister les apps ouvertes quand vous en choisissez une.
+
+Pour la supprimer, désactivez **Démarrer avec l'ordinateur**, quittez, puis supprimez le programme et son dossier de réglages.
+
+Pour compiler, changer l'application Discord intégrée ou publier une version, voir le [guide anglais](guide.md#build-it-yourself).
