@@ -7,41 +7,57 @@ cat > "$work/a.ini" <<'INI'
 [settings]
 rotation=1
 rotate_seconds=60
-theme=1
-language=1
+show_on_launch=1
 accent=8
-picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/main/docs/social-preview.png
-check_updates=0
+banner=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/banner.jpg
+language=1
+theme=1
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/eyebw.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/blinds.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/chrome.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/lights.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/rocket.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/checker.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/smoke.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/cd.jpg
+picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/heart.jpg
+
 [profile]
-title=Film night
-app_id=123456789012345678
-name=Cinema
+name=⸝⸝ ✧
 details=Watching a classic
-state=With friends
-party_size=2
-party_max=5
-large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/main/docs/social-preview.png
-small_image=star
-button1_text=My list
-button1_url=example.com
+state=back never
+large_text=♡ ♡ ♡
+large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/eyebw.jpg
+small_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/heart.jpg
+type=1
+time=8
+elapsed=627:17:36
+rotate=1
+
+[profile]
+name=with fire
+details=it is going great
+large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/fire.jpg
+type=0
+time=3
+rotate=1
+
+[profile]
+name=nothing
+details=season 12
+large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/static.jpg
 type=2
 time=7
 minutes=95
 rotate=1
+
 [profile]
-title=Coding
-app_id=123456789012345678
-details=Building something
-programs=code.exe
-rotate=1
-[profile]
-title=Music
-app_id=123456789012345678
-details=Lo-fi mix
-rotate=1
-[profile]
-title=Evening
-hours=20:00-20:01
+name=3am again
+details=on repeat
+large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/eclipse.jpg
+type=1
+button1_text=do not click
+button1_url=example.com
 INI
 python3 mac/fake_discord.py "$TMPDIR/discord-ipc-0" > "$work/log" &
 sleep 1
