@@ -129,9 +129,9 @@ pub fn retry() {
     with(|s| s.pics.retain(|_, g| !matches!(g, Got::Failed)));
 }
 
-const SIDE: i32 = 256;
+const MAX: i32 = 480;
 /// Decodes with GDI+, which ships with Windows: PNG, JPEG, GIF (first frame) and BMP.
-/// The result is cut to a centred square, as Discord does.
+/// Large pictures are shrunk; cutting to shape happens when drawing.
 pub fn decode(data: &[u8]) -> Option<Pic> {
     type P = *mut c_void;
     #[repr(C)]
@@ -164,7 +164,7 @@ pub fn decode(data: &[u8]) -> Option<Pic> {
             return None;
         }
         let mut image = null_mut();
-        let mut px = vec![0u32; (SIDE * SIDE) as usize];
+        let (mut px, mut size) = (Vec::new(), (0, 0));
         let mut ok = load(s, &mut image) == 0 && !image.is_null();
         if ok {
             let (mut w, mut h) = (0, 0);
@@ -172,15 +172,19 @@ pub fn decode(data: &[u8]) -> Option<Pic> {
             height(image, &mut h);
             ok = (1..=8192).contains(&w) && (1..=8192).contains(&h);
             let (w, h) = (w as i32, h as i32);
-            let side = w.min(h);
+            // Small enough for the preview, never larger than the picture itself.
+            let k = (256.0 / w.min(h).max(1) as f32).min(MAX as f32 / w.max(h).max(1) as f32 * 2.0).min(1.0);
+            let (tw, th) = (((w as f32 * k) as i32).clamp(1, 1024), ((h as f32 * k) as i32).clamp(1, 1024));
+            size = (tw, th);
+            px = vec![0u32; (tw * th) as usize];
             let (mut target, mut g) = (null_mut(), null_mut());
             // 0xE200B: 32 bits per point, colours multiplied by their opacity.
-            ok = ok && blank(SIDE, SIDE, SIDE * 4, 0xE200B, px.as_mut_ptr() as *mut u8, &mut target) == 0;
+            ok = ok && blank(tw, th, tw * 4, 0xE200B, px.as_mut_ptr() as *mut u8, &mut target) == 0;
             if ok {
                 ok = context(target, &mut g) == 0;
                 if ok {
                     quality(g, 7);
-                    ok = draw(g, image, 0, 0, SIDE, SIDE, (w - side) / 2, (h - side) / 2, side, side, 2, null(), null(), null()) == 0;
+                    ok = draw(g, image, 0, 0, tw, th, 0, 0, w, h, 2, null(), null(), null()) == 0;
                     free_context(g);
                 }
                 free_image(target);
@@ -190,7 +194,7 @@ pub fn decode(data: &[u8]) -> Option<Pic> {
         // IUnknown::Release is the third entry of every COM object's table.
         let release: unsafe extern "system" fn(P) -> u32 = std::mem::transmute(*(*(s as *const *const usize)).add(2));
         release(s);
-        ok.then_some(Pic { w: SIDE, h: SIDE, px })
+        ok.then_some(Pic { w: size.0, h: size.1, px })
     }
 }
 

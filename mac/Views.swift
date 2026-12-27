@@ -283,11 +283,12 @@ struct ProfilePage: View {
     /// Height, in the window, of what the bubble points at.
     func target(_ b: Bubble) -> CGFloat {
         switch b {
+        case .banner: return 97
         case .verb: return 194
         case .big: return 270
         case .small: return 312
         case .line(let n): return 228 + CGFloat(n) * 27
-        case .timer: return 310
+        case .timer: return 229 + CGFloat(core.s.lines.count) * 27
         case .buttons: return 363
         case .more: return 572
         }
@@ -331,20 +332,41 @@ struct ProfilePage: View {
     }
 }
 
-struct ProfileCard: View {
+/// The user's own banner once they asked for it, otherwise a soft blur of the profile picture.
+struct Banner: View {
     @ObservedObject var core = Core.shared
     @ObservedObject var pictures = Pictures.shared
     var body: some View {
+        let own = core.s.globals[Global.banner.rawValue].trimmingCharacters(in: .whitespaces)
+        Color.hover.overlay {
+            if own.hasPrefix("#"), let n = Int(own.dropFirst(), radix: 16) {
+                Color(rgb: n)
+            } else if case .ready(let i) = pictures.find("", own) {
+                Image(nsImage: i).resizable().interpolation(.high).scaledToFill()
+            } else if case .ready(let i) = pictures.find("", core.s.avatar) {
+                Image(nsImage: i).resizable().scaledToFill().blur(radius: 34).opacity(0.7)
+            }
+        }
+    }
+}
+
+struct ProfileCard: View {
+    @ObservedObject var core = Core.shared
+    @ObservedObject var pictures = Pictures.shared
+    @State private var overBanner = false
+    var body: some View {
         let s = core.s
         VStack(alignment: .leading, spacing: 0) {
-            // Discord doesn't tell apps about the real banner, so this is a soft blur of the profile picture.
-            ZStack {
-                Color.hover
-                if case .ready(let i) = pictures.find("", s.avatar) {
-                    Image(nsImage: i).resizable().scaledToFill().frame(width: cardWidth, height: 89).blur(radius: 34).opacity(0.7)
-                }
+            Button { core.open(.banner) } label: {
+                Banner().frame(width: cardWidth, height: 89).clipped()
+                    .overlay(alignment: .topTrailing) {
+                        if overBanner || core.bubble == .banner {
+                            Image(systemName: "pencil").frame(width: 28, height: 28).background(Color.page, in: Circle()).padding(12)
+                        }
+                    }
+                    .contentShape(Rectangle())
             }
-            .frame(width: cardWidth, height: 89).clipped()
+            .buttonStyle(.plain).onHover { overBanner = $0 }.accessibilityLabel(t("Your banner"))
             HStack(alignment: .top, spacing: 21) {
                 ZStack {
                     Circle().fill(Color.card)
@@ -354,7 +376,11 @@ struct ProfileCard: View {
                         Text(s.user.isEmpty ? "?" : s.user.prefix(1).uppercased()).font(.system(size: 21, weight: .semibold))
                     }
                 }
-                .frame(width: 76, height: 76).clipShape(Circle()).padding(5).background(Color.panel, in: Circle()).offset(y: -39)
+                .frame(width: 76, height: 76).clipShape(Circle()).padding(5).background(Color.panel, in: Circle())
+                .overlay {
+                    if case .ready(let i) = pictures.find("", s.ornament) { Image(nsImage: i).resizable().scaledToFit().frame(width: 92, height: 92).allowsHitTesting(false) }
+                }
+                .offset(y: -39)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.user.isEmpty ? t("Your profile") : s.user).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     Text(s.user.isEmpty ? t("Open Discord to see it here") : s.username).font(.system(size: 11)).foregroundStyle(Color.dim).lineLimit(1)
@@ -389,7 +415,7 @@ struct Activity: View {
         let v = core.s.view
         VStack(alignment: .leading, spacing: 8) {
             Button { core.open(.verb) } label: {
-                Text(t(core.options.types[v.kind]) + (v.kind == 0 ? "" : " " + (v.name.isEmpty ? "..." : v.name))).fontWeight(.semibold).lineLimit(1)
+                Text(t(core.options.types[v.kind]) + (v.kind == 0 ? "" : " " + (v.name.isEmpty ? core.s.appName : v.name))).fontWeight(.semibold).lineLimit(1)
                     .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 26)
                     .background(lit(.verb), in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
             }
@@ -409,7 +435,7 @@ struct Activity: View {
                 }
                 .padding(.trailing, 5)
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(0..<3, id: \.self) { i in edit(i) }
+                    ForEach(Array(core.s.lines.enumerated()), id: \.element) { i, _ in edit(i) }
                     Button { core.open(.timer) } label: {
                         TimerLine().padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 27)
                             .background(lit(.timer), in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
@@ -442,7 +468,7 @@ struct Activity: View {
         let raw = core.field(f)
         let live = core.bubble != .line(i) && !raw.isEmpty && !shown.isEmpty && shown != raw
         ZStack(alignment: .leading) {
-            TextField([t("+ first line"), t("+ second line"), t("+ third line")][i], text: Binding(get: { raw }, set: { core.set(f, $0) }))
+            TextField(f == .name ? core.s.appName : [t("+ first line"), t("+ second line"), t("+ third line")][i], text: Binding(get: { raw }, set: { core.set(f, $0) }))
                 .textFieldStyle(.plain).focused($line, equals: i).opacity(live ? 0 : 1)
                 .onSubmit { core.open(nil) }
             if live { Text(shown).lineLimit(1).allowsHitTesting(false) }
@@ -474,7 +500,11 @@ struct TimerLine: View {
         } else if v.end > 0 {
             Text(t("{0} left", clock(v.end - v.now))).foregroundStyle(Accent.now.ink)
         } else if v.start > 0 {
-            Text((v.kind == 1 ? "♫ " : "") + clock(v.now - v.start)).foregroundStyle(Accent.now.ink)
+            HStack(spacing: 5) {
+                Image(systemName: ["gamecontroller.fill", "music.note", "tv.fill", "trophy.fill"][v.kind]).font(.system(size: 11))
+                Text(clock(v.now - v.start))
+            }
+            .foregroundStyle(Accent.now.ink)
         } else {
             Text(t("+ timer")).foregroundStyle(Color.dim)
         }
@@ -491,6 +521,7 @@ struct BubbleView: View {
 
     var title: String {
         switch kind {
+        case .banner: return t("Your banner")
         case .verb: return t("What are you doing?")
         case .big: return t("Pick a picture")
         case .small: return t("Pick a small picture")
@@ -525,6 +556,7 @@ struct BubbleView: View {
     }
     @ViewBuilder var content: some View {
         switch kind {
+        case .banner: BannerBubble()
         case .verb: VerbBubble()
         case .big: PictureBubble(big: true).id(true)
         case .small: PictureBubble(big: false).id(false)
@@ -548,6 +580,24 @@ struct ChoiceButton: View {
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
+struct BannerBubble: View {
+    @ObservedObject var core = Core.shared
+    @State private var link = ""
+    var body: some View {
+        Button(t("Use my Discord banner")) { core.login() }.buttonStyle(Soft(fill: Paper.ink, ink: Paper.back, wide: true))
+        note(t("Discord opens in your browser and asks for your permission. PresenceLoop only keeps the banner."))
+        TextField(t("Or paste an image link"), text: $link)
+            .textFieldStyle(.plain).padding(.horizontal, 11).frame(height: 34).background(.white, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(rgb: 0x8A8A8A)))
+            .onAppear { link = core.s.globals[Global.banner.rawValue] }
+            .onChange(of: core.s.globals[Global.banner.rawValue]) { link = $0 }
+            .onChange(of: link) { if $0 != core.s.globals[Global.banner.rawValue] { core.set(.banner, $0) } }
+        note(t("This only changes the preview, not your Discord profile."))
+    }
+    func note(_ s: String) -> some View {
+        Text(s).font(.system(size: 11)).foregroundStyle(Paper.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}
 struct VerbBubble: View {
     @ObservedObject var core = Core.shared
     var body: some View {
@@ -556,7 +606,7 @@ struct VerbBubble: View {
                 ChoiceButton(text: t(core.options.types[i]), on: core.s.choices[Choice.type.rawValue] == i) { core.set(.type, i) }
             }
         }
-        if core.s.choices[Choice.type.rawValue] != 0 { PaperField(t("anything"), .name) }
+        if core.s.choices[Choice.type.rawValue] != 0 { PaperField(core.s.appName, .name) }
     }
 }
 struct PictureBubble: View {
@@ -607,7 +657,7 @@ struct LineBubble: View {
     func type(_ s: String) {
         if let e = NSApp.keyWindow?.firstResponder as? NSTextView {
             e.insertText(s, replacementRange: e.selectedRange())
-        } else if let f = Field(rawValue: core.s.lines[n]) {
+        } else if n < core.s.lines.count, let f = Field(rawValue: core.s.lines[n]) {
             core.set(f, core.field(f) + s)
         }
     }
@@ -626,8 +676,9 @@ struct LineBubble: View {
             }
         } label: { Text(t("Insert live text")) }
         .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
-        if core.s.lines[n] == Field.details.rawValue { PaperField(t("Link when clicked"), .detailsUrl) }
-        if core.s.lines[n] == Field.state.rawValue { PaperField(t("Link when clicked"), .stateUrl) }
+        let field = n < core.s.lines.count ? core.s.lines[n] : -1
+        if field == Field.details.rawValue { PaperField(t("Link when clicked"), .detailsUrl) }
+        if field == Field.state.rawValue { PaperField(t("Link when clicked"), .stateUrl) }
     }
 }
 struct TimerBubble: View {
@@ -641,7 +692,7 @@ struct TimerBubble: View {
     var body: some View {
         let now = core.s.choices[Choice.time.rawValue]
         VStack(spacing: 2) {
-            ForEach(core.options.timeOrder, id: \.self) { k in ChoiceButton(text: t(core.options.times[k]), on: now == k, height: 30) { pick(k) } }
+            ForEach(core.s.timers, id: \.self) { k in ChoiceButton(text: t(core.options.times[k]), on: now == k, height: 30) { pick(k) } }
         }
         switch now {
         case 5:
@@ -779,8 +830,8 @@ struct MoreBubble: View {
         Rectangle().fill(Color(rgb: 0xD8D8D8)).frame(height: 1).padding(.vertical, 3)
         line(t("Under your name")) {
             Menu {
-                ForEach(core.options.displays.indices, id: \.self) { i in Button(t(core.options.displays[i])) { core.set(.display, i) } }
-            } label: { Text(t(core.options.displays[core.s.choices[Choice.display.rawValue]])) }
+                ForEach(core.s.displays.indices, id: \.self) { i in Button(t(core.s.displays[i])) { core.set(.display, i) } }
+            } label: { Text(t(core.s.displays[core.s.choices[Choice.display.rawValue]])) }
             .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
         }
         line(t("Group size")) {

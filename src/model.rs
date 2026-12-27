@@ -53,8 +53,21 @@ impl Profile {
         order.iter().map(|&f| self.t(f)).find(|t| !t.is_empty()).unwrap_or(tr("Empty status"))
     }
     /// The three lines people see on the card. Discord lays "Playing" out differently from the rest.
-    pub fn lines(&self) -> [F; 3] {
-        if self.c[0] == 0 { [F::Name, F::Details, F::State] } else { [F::Details, F::State, F::LargeText] }
+    /// Only "Listening" has room for the picture's text; elsewhere it appears when pointing at the picture.
+    pub fn lines(&self) -> &'static [F] {
+        match self.c[0] { 0 => &[F::Name, F::Details, F::State], 1 => &[F::Details, F::State, F::LargeText], _ => &[F::Details, F::State] }
+    }
+    /// What the user would call the line that holds `f`.
+    pub fn line_name(&self, f: F) -> &'static str {
+        ["First line", "Second line", "Third line"].get(self.lines().iter().position(|l| *l == f).unwrap_or(9)).copied().unwrap_or("Activity name")
+    }
+    /// What can appear under the user's name, in the order of `DISPLAYS`.
+    pub fn display_names(&self) -> [&'static str; 3] {
+        [if self.c[0] == 0 { "First line" } else { DISPLAYS[0] }, self.line_name(F::Details), self.line_name(F::State)]
+    }
+    /// Timers that mean something for this type: only "Listening" and "Watching" have a progress bar.
+    pub fn timers(&self) -> Vec<usize> {
+        TIME_ORDER.iter().copied().filter(|t| *t != 7 || matches!(self.c[0], 1 | 2) || self.c[2] == 7).collect()
     }
     pub fn has_rules(&self) -> bool {
         [F::Programs, F::Hours, F::Days].iter().any(|&f| !self.t(f).is_empty())
@@ -64,8 +77,8 @@ impl Profile {
 /// Text settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(usize)]
-pub enum G { RotateSecs, IdleMinutes, RefreshSecs, HotkeyToggle, HotkeyNext }
-pub const G_KEYS: [&str; 5] = ["rotate_seconds", "idle_minutes", "refresh_seconds", "hotkey_toggle", "hotkey_next"];
+pub enum G { RotateSecs, IdleMinutes, RefreshSecs, HotkeyToggle, HotkeyNext, Banner }
+pub const G_KEYS: [&str; 6] = ["rotate_seconds", "idle_minutes", "refresh_seconds", "hotkey_toggle", "hotkey_next", "banner"];
 
 /// Steps of the - and + buttons for how long each status stays up; anything in between can be typed.
 pub const EVERY: [u64; 14] = [5, 10, 15, 30, 45, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400];
@@ -147,7 +160,7 @@ pub const T_KEYS: [&str; 9] = [
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Config {
-    pub g: [String; 5],
+    pub g: [String; 6],
     pub s: [usize; 5],
     pub t: [bool; 9],
     pub base: usize,
@@ -161,7 +174,7 @@ impl Default for Config {
         let mut p = Profile { uid: 1, ..Default::default() };
         p.c = [1, 1, 3];
         Config {
-            g: ["60".into(), String::new(), "30".into(), String::new(), String::new()],
+            g: ["60".into(), String::new(), "30".into(), String::new(), String::new(), String::new()],
             s: [0, 8, 1, 0, 0],
             t: [false, false, false, false, true, true, false, true, true],
             base: 0,
@@ -402,6 +415,16 @@ mod tests {
         c.base = 1;
         c.images = vec!["https://a.b/c.png".into(), "x = y".into()];
         assert_eq!(read_config(&write_config(&c)), c);
+    }
+    #[test]
+    fn lines_follow_the_type() {
+        let mut p = Profile::default();
+        assert_eq!((p.lines().len(), p.line_name(F::Details), p.display_names()), (3, "Second line", ["First line", "Second line", "Third line"]));
+        assert!(!p.timers().contains(&7));
+        p.c[0] = 1;
+        assert_eq!((p.lines()[2], p.line_name(F::State), p.timers().len()), (F::LargeText, "Second line", 9));
+        p.c[0] = 2;
+        assert_eq!((p.lines(), p.display_names()[0]), (&[F::Details, F::State][..], "Activity name"));
     }
     #[test]
     fn spans() {

@@ -9,7 +9,6 @@ Les liens copiés depuis une conversation Discord ne marchent plus après un jou
 La petite image ne s'affiche qu'avec une grande.
 Un bouton a besoin d'un texte et d'un lien.
 Le texte du bouton est trop long et sera coupé.
-La taille du groupe ne s'affiche qu'à côté de la deuxième ligne.
 La taille du groupe demande deux nombres au-dessus de 0.
 {0} : écrivez par exemple 2027-12-31 18:30.
 La fin doit être après le début.
@@ -259,3 +258,15 @@ Statut
 Réduire
 Annuler
 macOS n'a pas permis de changer l'ouverture automatique : {0}
+Troisième ligne
+Lien de la troisième ligne
+La taille du groupe ne s'affiche qu'à côté d'un texte : {0}
+Votre bannière
+Utiliser ma bannière Discord
+Discord s'ouvre dans votre navigateur et demande votre accord. PresenceLoop ne garde que la bannière.
+Ou collez un lien d'image
+Ça ne change que l'aperçu, pas votre profil Discord.
+Un autre programme bloque la connexion. Réessayez dans un instant.
+Votre profil Discord n'a pas de bannière.
+Discord n'a pas répondu comme prévu. Réessayez plus tard, ou collez un lien vers votre bannière.
+C'est fait. Vous pouvez fermer cette page et revenir à PresenceLoop.

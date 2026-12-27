@@ -9,7 +9,6 @@ I link copiati da una chat di Discord smettono di funzionare dopo un giorno. Usa
 L'immagine piccola compare solo insieme a una grande.
 Un pulsante ha bisogno di un testo e di un link.
 Il testo del pulsante è troppo lungo e viene tagliato.
-La dimensione del gruppo compare solo accanto alla seconda riga.
 La dimensione del gruppo richiede due numeri maggiori di 0.
 {0}: scrivi per esempio 2027-12-31 18:30.
 La fine deve essere dopo l'inizio.
@@ -259,3 +258,15 @@ Stato
 Contrai
 Annulla
 macOS non ha permesso di cambiare l'avvio automatico: {0}
+Terza riga
+Link della terza riga
+La dimensione del gruppo compare solo accanto a un testo: {0}
+Il tuo banner
+Usa il mio banner Discord
+Discord si apre nel browser e chiede il permesso. PresenceLoop conserva solo il banner.
+O incolla un link a un'immagine
+Cambia solo l'anteprima, non il tuo profilo Discord.
+Un altro programma lo impedisce. Riprova tra poco.
+Il tuo profilo Discord non ha un banner.
+Discord non ha risposto come previsto. Riprova più tardi o incolla un link al tuo banner.
+Fatto. Puoi chiudere questa pagina e tornare a PresenceLoop.

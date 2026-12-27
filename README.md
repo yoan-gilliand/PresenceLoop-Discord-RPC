@@ -31,7 +31,7 @@ There is nothing to set up in Discord's Developer Portal.
 - **Two buttons** with your links.
 - **9 languages**, dark and light.
 
-It is a small native app: no Discord token, no account, no telemetry. [What it connects to](docs/guide.md#what-it-touches)
+It is a small native app: never asks for your Discord token or password, no telemetry. [What it connects to](docs/guide.md#what-it-touches)
 
 ## Licence
 

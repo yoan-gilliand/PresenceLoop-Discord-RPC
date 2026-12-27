@@ -9,7 +9,6 @@ Los enlaces copiados de un chat de Discord caducan en un día. Usa una imagen al
 La imagen pequeña solo aparece junto a una grande.
 Un botón necesita un texto y un enlace.
 El texto del botón es demasiado largo y se corta.
-El tamaño del grupo solo aparece junto a la segunda línea.
 El tamaño del grupo necesita dos números mayores que 0.
 {0}: escribe algo como 2027-12-31 18:30.
 El final debe ser posterior al inicio.
@@ -259,3 +258,15 @@ Estado
 Minimizar
 Cancelar
 macOS no permitió cambiar el inicio automático: {0}
+Tercera línea
+Enlace de la tercera línea
+El tamaño del grupo solo aparece junto a un texto: {0}
+Tu banner
+Usar mi banner de Discord
+Discord se abre en tu navegador y te pide permiso. PresenceLoop solo guarda el banner.
+O pega un enlace de imagen
+Esto solo cambia la vista previa, no tu perfil de Discord.
+Otro programa lo impide. Inténtalo de nuevo en un momento.
+Tu perfil de Discord no tiene banner.
+Discord no respondió como se esperaba. Inténtalo más tarde o pega un enlace a tu banner.
+Listo. Puedes cerrar esta página y volver a PresenceLoop.

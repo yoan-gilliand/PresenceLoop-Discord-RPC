@@ -10,6 +10,7 @@
 //! send a window message, because such a message would re-enter this code.
 use crate::gfx::{Canvas, Icon};
 use crate::img::{self, Got};
+use presenceloop_core::account;
 use presenceloop_core::lang::{self, tr as t, trf as tf};
 use presenceloop_core::live::{self, Local, View};
 use presenceloop_core::model::*;
@@ -41,10 +42,10 @@ enum A {
     // Around the card.
     Settings, Power, Extra, Update,
     // On the card: these open a bubble.
-    Verb, Big, Small, Line(u8), Timer, Btn(u8),
+    Banner, Verb, Big, Small, Line(u8), Timer, Btn(u8),
     // In a bubble.
     Close, Pic(u8), PicPage(bool), RemovePic, Symbol(u8), Live, Kind(u8), Time(u8), Preset(u16), Text(F), Date(D),
-    Program, Hours(bool), Day(u8), Shown, Duplicate, Delete,
+    Program, Hours(bool), Day(u8), Shown, Login, BannerLink, Duplicate, Delete,
     // Settings.
     Toggle(T), Set(S), Idle, Refresh, Key(G), Import, Folder,
     /// Text that is only drawn.
@@ -55,7 +56,7 @@ enum D { Start, End, From, To }
 
 /// Which bubble is open, if any.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Bub { No, Verb, Big, Small, Line(u8), Timer, Btn, Extra }
+enum Bub { No, Banner, Verb, Big, Small, Line(u8), Timer, Btn, Extra }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Y {
@@ -104,6 +105,10 @@ struct Ui { page: bool, bub: Bub, pics: usize, rec: Option<G> }
 
 fn loop_height(s: &St) -> i32 {
     if s.cfg.on(T::Rotation) { 144 } else { 98 }
+}
+/// Top of the timer, which follows the last line of text.
+fn timer_y(s: &St) -> i32 {
+    AY + 42 + s.draft.lines().len() as i32 * 27
 }
 /// Bottom of the activity, below which problems are explained.
 fn card_end(s: &St) -> i32 {
@@ -176,6 +181,17 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
     let plain = Y::Label { bold: false, dim: false, wrap: false };
     let title = match ui.bub {
         Bub::No => return ("", v, 0),
+        Bub::Banner => {
+            v.push(node(A::Login, ix, y, iw, 34, Y::Main, t("Use my Discord banner")));
+            y += 42;
+            v.push(node(A::Label, ix, y, iw, 72, Y::Label { bold: false, dim: true, wrap: true }, t("Discord opens in your browser and asks for your permission. PresenceLoop only keeps the banner.")));
+            y += 68;
+            v.push(node(A::BannerLink, ix, y, iw, 34, Y::Edit, t("Or paste an image link")));
+            y += 42;
+            v.push(node(A::Label, ix, y, iw, 34, Y::Label { bold: false, dim: true, wrap: true }, t("This only changes the preview, not your Discord profile.")));
+            y += 34;
+            "Your banner"
+        }
         Bub::Verb => {
             for (i, k) in TYPES.iter().enumerate() {
                 v.push(node(A::Kind(i as u8), ix, y, iw, 34, Y::Choice(s.draft.c[0] == i), t(k)));
@@ -183,7 +199,7 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             }
             if s.draft.c[0] != 0 {
                 y += 5;
-                v.push(node(A::Text(F::Name), ix, y, iw, 34, Y::Edit, t("anything")));
+                v.push(node(A::Text(F::Name), ix, y, iw, 34, Y::Edit, s.app_name()));
                 y += 42;
             }
             "What are you doing?"
@@ -228,7 +244,7 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             y += 89;
             v.push(node(A::Live, ix, y, iw, 34, Y::Box, t("Insert live text")));
             y += 42;
-            let link = match s.draft.lines()[n as usize % 3] { F::Details => Some(F::DetailsUrl), F::State => Some(F::StateUrl), _ => None };
+            let link = match s.draft.lines().get(n as usize).copied().unwrap_or(F::LargeText) { F::Details => Some(F::DetailsUrl), F::State => Some(F::StateUrl), _ => None };
             if let Some(f) = link {
                 v.push(node(A::Text(f), ix, y, iw, 34, Y::Edit, t("Link when clicked")));
                 y += 42;
@@ -236,7 +252,7 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             "Type on your card"
         }
         Bub::Timer => {
-            for k in TIME_ORDER {
+            for k in s.draft.timers() {
                 v.push(node(A::Time(k as u8), ix, y, iw, 30, Y::Choice(s.draft.c[2] == k), t(TIMES[k])));
                 y += 32;
             }
@@ -304,7 +320,7 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             for (l, a) in [("Under your name", A::Shown), ("Group size", A::Label), ("Name in the list", A::Text(F::Title)), ("Discord app ID", A::Text(F::AppId))] {
                 v.push(node(A::Label, ix, y, 137, 34, plain, t(l)));
                 match a {
-                    A::Shown => v.push(right(a, y, t(DISPLAYS[d.c[1]]))),
+                    A::Shown => v.push(right(a, y, t(d.display_names()[d.c[1]]))),
                     A::Label => {
                         v.push(node(A::Text(F::PartySize), ix + 140, y, 51, 34, Y::Edit, "2"));
                         v.push(node(A::Label, ix + 191, y, 22, 34, plain, " / "));
@@ -333,11 +349,12 @@ fn gallery(s: &St) -> Vec<String> {
 /// Height, in the window, of what the bubble points at.
 fn target(s: &St, b: Bub) -> i32 {
     match b {
+        Bub::Banner => CY + 76,
         Bub::Verb => AY + 21,
         Bub::Big => AY + 97,
         Bub::Small => AY + 139,
         Bub::Line(n) => AY + 55 + n as i32 * 27,
-        Bub::Timer => AY + 137,
+        Bub::Timer => timer_y(s) + 14,
         Bub::Btn => AY + 173 + 17 + (buttons(s).len() as i32 - 1).max(0) * 21,
         _ => CY + CH + 38,
     }
@@ -377,14 +394,16 @@ fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
         }
         return v;
     }
+    add(A::Banner, CX, CY, CW, 89, Y::Picture, t("Your banner"));
     add(A::Verb, AX + 8, AY + 8, AW - 16, 26, Y::Text, "");
     // The small picture comes first so that it lies on top of the big one.
     add(A::Small, AX + 89, AY + 118, 42, 42, Y::Picture, t("Small picture"));
     add(A::Big, AX + 13, AY + 42, 110, 110, Y::Picture, t("Picture"));
-    for i in 0..3u8 {
-        add(A::Line(i), AX + 136, AY + 42 + i as i32 * 27, AW - 144, 27, Y::Edit, t(["+ first line", "+ second line", "+ third line"][i as usize]));
+    for (i, f) in s.draft.lines().iter().enumerate() {
+        let cue = if *f == F::Name { s.app_name() } else { t(["+ first line", "+ second line", "+ third line"][i]) };
+        add(A::Line(i as u8), AX + 136, AY + 42 + i as i32 * 27, AW - 144, 27, Y::Edit, cue);
     }
-    add(A::Timer, AX + 136, AY + 123, AW - 144, 27, Y::Text, t("Timer"));
+    add(A::Timer, AX + 136, timer_y(s), AW - 144, 27, Y::Text, t("Timer"));
     let b = buttons(s);
     for i in 0..b.len().max(1) {
         add(A::Btn(i as u8), AX + 13, AY + 173 + i as i32 * 42, AW - 26, 34, Y::Box, b.get(i).map_or(t("+ add a button"), |b| b));
@@ -493,6 +512,7 @@ fn behind(n: &Node, p: &Pal) -> u32 {
     match n.a {
         A::List | A::New => p.side,
         A::Loop | A::Less | A::Every | A::Longer => if p.dark { 0x1C1C1C } else { p.panel },
+        A::Banner => p.panel,
         A::Verb | A::Small | A::Big | A::Line(_) | A::Timer | A::Btn(_) => p.card,
         A::Toggle(_) | A::Set(_) | A::Idle | A::Refresh | A::Key(_) | A::Import | A::Folder => p.panel,
         _ if in_bubble(n) => PAPER.bg,
@@ -652,12 +672,6 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
     let user = rpc::user();
     let avatar = user.as_ref().and_then(|u| u.picture()).map(|a| picture("", &a));
     c.round(rc(CX, CY, CW, CH), 13.0 * u, p.panel);
-    // Discord doesn't tell apps about the real banner, so this is a soft blur of the profile picture.
-    match &avatar {
-        Some(Got::Ready(_, soft)) => c.picture(rc(CX, CY, CW, 102), 13.0 * u, soft, 170),
-        _ => c.round(rc(CX, CY, CW, 102), 13.0 * u, p.hover),
-    }
-    c.fill(rc(CX, CY + 89, CW, 13), p.panel);
     let (ax, ay) = ((CX + 59) as f32 * u, (CY + 93) as f32 * u);
     c.dot(ax, ay, 43.0 * u, p.panel);
     match avatar {
@@ -667,6 +681,9 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
             let first: String = user.as_ref().map_or("?", |u| &u.name).chars().take(1).collect::<String>().to_uppercase();
             text(c.dc, &first, rc(CX + 21, CY + 55, 76, 76), BIG, p.text, LINE | DT_CENTER);
         }
+    }
+    if let Some(Got::Ready(o, _)) = user.as_ref().and_then(|u| u.ornament()).map(|o| picture("", &o)) {
+        c.picture(rc(CX + 13, CY + 47, 92, 92), 0.0, &o, 256);
     }
     let (name, sub) = match &user { Some(u) => (u.name.as_str(), u.username.as_str()), None => (t("Your profile"), t("Open Discord to see it here")) };
     text(c.dc, name, rc(CX + 118, CY + 95, CW - 131, 26), TITLE, p.text, LINE);
@@ -694,6 +711,25 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
     text(c.dc, &line.0, RECT { top: area.top + ((area.bottom - area.top) - th).max(0) / 2, bottom: area.bottom + px(8), ..area }, SMALL, p.text, DT_WORDBREAK);
 }
 
+/// The banner: the user's own once they asked for it, otherwise a soft blur of the profile picture.
+fn draw_banner(c: &mut Canvas, r: RECT, p: &Pal) {
+    let u = unit();
+    // Taller than its place, so that only the top corners look round.
+    let r = RECT { bottom: r.bottom + px(13), ..r };
+    let own = st(|s| s.cfg.g[G::Banner as usize].trim().to_string()).unwrap_or_default();
+    let colour = own.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
+    if let Some(n) = colour {
+        c.round(r, 13.0 * u, n);
+    } else if let (false, Got::Ready(pic, _)) = (own.is_empty(), picture("", &own)) {
+        // The part that is cut off below must not shift the picture.
+        c.picture(r, 13.0 * u, &pic, 256);
+    } else if let Some(Got::Ready(_, soft)) = rpc::user().and_then(|u| u.picture()).map(|a| picture("", &a)) {
+        c.picture(r, 13.0 * u, &soft, 170);
+    } else {
+        c.round(r, 13.0 * u, p.hover);
+    }
+}
+
 /// The timer line of the card, as Discord shows it.
 fn draw_timer(c: &mut Canvas, r: RECT, v: &View, now: i64, p: &Pal) {
     let u = unit();
@@ -713,7 +749,7 @@ fn draw_timer(c: &mut Canvas, r: RECT, v: &View, now: i64, p: &Pal) {
             c.round(RECT { right: bar.left + ((bar.right - bar.left) as i64 * done / len) as i32, ..bar }, 2.0 * u, p.text);
         }
         (_, Some(b)) => text(c.dc, &tf("{0} left", &[&clock(b - now)]), r, BODY, ink, LINE),
-        (Some(a), None) => text(c.dc, &format!("{}{}", if v.kind == 1 { "♫ " } else { "" }, clock(now - a)), r, BODY, ink, LINE),
+        (Some(a), None) => text(c.dc, &format!("{} {}", ["🎮", "♫", "📺", "🏆"][v.kind.min(3)], clock(now - a)), r, BODY, ink, LINE),
         _ => text(c.dc, t("+ timer"), r, BODY, p.dim, LINE),
     }
 }
@@ -819,7 +855,7 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
                 A::Verb => {
                     let s = st(|s| {
                         let name = live::expand(s.draft.t(F::Name), &s.ctx(s.draft.uid));
-                        if s.draft.c[0] == 0 { t(TYPES[0]).to_string() } else { format!("{} {}", t(TYPES[s.draft.c[0]]), if name.is_empty() { "..." } else { &name }) }
+                        if s.draft.c[0] == 0 { t(TYPES[0]).to_string() } else { format!("{} {}", t(TYPES[s.draft.c[0]]), if name.is_empty() { s.app_name() } else { &name }) }
                     }).unwrap_or_default();
                     text(c.dc, &s, inset(5), BOLD, p.text, LINE);
                 }
@@ -895,6 +931,13 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
             let Some((app, big, small)) = st(|s| (St::app_id(&s.draft).to_string(), s.draft.t(F::LargeKey).to_string(), s.draft.t(F::SmallKey).to_string())) else { return };
             let which = ui().bub;
             match a {
+                A::Banner => {
+                    draw_banner(c, r, &p);
+                    if lit || which == Bub::Banner {
+                        c.dot(r.right as f32 - 26.0 * u, r.top as f32 + 26.0 * u, 14.0 * u, p.bg);
+                        c.icon(Icon::Pencil, r.right as f32 - 26.0 * u, r.top as f32 + 26.0 * u, u, p.text);
+                    }
+                }
                 A::Small => {
                     let open = which == Bub::Small || focused;
                     c.dot(cx, cy, 21.0 * u, if open { p.text } else { p.card });
@@ -990,6 +1033,14 @@ unsafe fn place(n: &Node, c: HWND, after: HWND) {
         r = RECT { left: r.left + pad, right: r.right - pad, top, bottom: top + line };
     }
     SetWindowPos(c, after, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+    if n.a == A::Banner {
+        // The profile picture overlaps the banner; that part belongs to the window behind.
+        let all = CreateRectRgn(0, 0, r.right - r.left, r.bottom - r.top);
+        let cut = CreateEllipticRgn(px(16), px(50), px(102) + 1, px(136) + 1);
+        CombineRgn(all, all, cut, RGN_DIFF);
+        DeleteObject(cut as HGDIOBJ);
+        SetWindowRgn(c, all, 0);
+    }
     if n.a == A::Small {
         SetWindowRgn(c, CreateEllipticRgn(0, 0, r.right - r.left + 1, r.bottom - r.top + 1), 0);
     }
@@ -1058,7 +1109,7 @@ fn sync_texts() {
         let c = ctl(a);
         let want = st(|s| match a {
             A::Line(i) => {
-                let f = s.draft.lines()[i as usize];
+                let f = *s.draft.lines().get(i as usize)?;
                 let raw = s.draft.f[f as usize].clone();
                 if ui.bub == Bub::Line(i) {
                     return Some(raw);
@@ -1068,6 +1119,7 @@ fn sync_texts() {
                 Some(match v.party { Some((a, b)) if f == F::State && !shown.is_empty() => format!("{shown} {}", tf("({0} of {1})", &[&a.to_string(), &b.to_string()])), _ => shown })
             }
             A::Text(f) => Some(s.draft.f[f as usize].clone()),
+            A::BannerLink => Some(s.cfg.g[G::Banner as usize].clone()),
             A::Every if c != focus => Some(tf("{0} each", &[&show_span(s.rotate_ms() as u64 / 1000)])),
             _ => None,
         }).flatten();
@@ -1545,6 +1597,7 @@ const MSG_TRAY: u32 = WM_APP + 2;
 const MSG_UPDATE: u32 = WM_APP + 3;
 const MSG_PICTURE: u32 = WM_APP + 4;
 const MSG_REBUILD: u32 = WM_APP + 5;
+const MSG_LOGIN: u32 = WM_APP + 6;
 
 /// Re-decides what to show and sets the next wake-up. No timer runs when nothing can change.
 fn evaluate() {
@@ -1865,6 +1918,8 @@ fn clicked(a: A) {
             if showing { toggle(Some(false)) } else { st(|s| s.save_and_show()); evaluate() }
         }
         A::Update => install_update(),
+        A::Banner => open_bubble(Bub::Banner),
+        A::Login => login(),
         A::Verb => open_bubble(Bub::Verb),
         A::Big => open_bubble(Bub::Big),
         A::Small => open_bubble(Bub::Small),
@@ -1916,7 +1971,7 @@ fn clicked(a: A) {
             s.draft.set(F::Days, &if on.len() == 7 { String::new() } else { on.join(", ") });
         }),
         A::Shown => {
-            let list: Vec<String> = DISPLAYS.iter().map(|d| t(d).to_string()).collect();
+            let list: Vec<String> = st(|s| s.draft.display_names()).unwrap_or(DISPLAYS).iter().map(|d| t(d).to_string()).collect();
             if let Some(n) = pick(&list, st(|s| s.draft.c[1]).unwrap_or(0), at) {
                 change(|s| s.draft.c[1] = n);
             }
@@ -1965,7 +2020,40 @@ fn clicked(a: A) {
                 open(&p);
             }
         }
-        A::List | A::Every | A::Line(_) | A::Text(_) | A::Date(_) | A::Label => {}
+        A::List | A::Every | A::Line(_) | A::Text(_) | A::BannerLink | A::Date(_) | A::Label => {}
+    }
+}
+
+/// Asks Discord for the real banner; see account.rs.
+fn login() {
+    let Some((url, l)) = account::begin() else {
+        message(t("Another program is in the way. Try again in a moment."), MB_ICONWARNING);
+        return;
+    };
+    open(&url);
+    let h = main_wnd() as usize;
+    std::thread::spawn(move || {
+        let r = account::finish(&l);
+        if let Ok(mut g) = LOGIN.lock() {
+            *g = Some(r);
+        }
+        // SAFETY: posting to a window that may be gone by then is harmless.
+        unsafe { PostMessageW(h as HWND, MSG_LOGIN, 0, 0) };
+    });
+}
+static LOGIN: std::sync::Mutex<Option<Result<Option<String>, String>>> = std::sync::Mutex::new(None);
+fn login_done() {
+    match LOGIN.lock().ok().and_then(|mut g| g.take()) {
+        Some(Ok(Some(b))) => {
+            if b.is_empty() {
+                message(t("Your Discord profile has no banner."), MB_ICONINFORMATION);
+            } else {
+                change(|s| s.cfg.g[G::Banner as usize] = b);
+            }
+            show_window();
+        }
+        Some(Err(e)) => { message(t(&e), MB_ICONWARNING); }
+        _ => {}
     }
 }
 
@@ -2057,7 +2145,8 @@ fn edited(a: A) {
     }
     let v = get_text(ctl(a));
     match a {
-        A::Line(i) => st(|s| { let f = s.draft.lines()[i as usize]; s.draft.f[f as usize] = v }),
+        A::Line(i) => st(|s| if let Some(&f) = s.draft.lines().get(i as usize) { s.draft.f[f as usize] = v }),
+        A::BannerLink => st(|s| s.cfg.g[G::Banner as usize] = v),
         A::Text(f) => st(|s| s.draft.f[f as usize] = v),
         _ => return,
     };
@@ -2133,7 +2222,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_COMMAND => {
             let (id, code) = (wp & 0xFFFF, (wp >> 16) as u32 & 0xFFFF);
             let Some(a) = action(id) else { return 0 };
-            let edit = matches!(a, A::Line(_) | A::Text(_) | A::Every);
+            let edit = matches!(a, A::Line(_) | A::Text(_) | A::Every | A::BannerLink);
             match code {
                 // Arrow keys; the mouse is handled in listproc.
                 LBN_SELCHANGE if a == A::List => select_row(SendMessageW(ctl(a), LB_GETCURSEL, 0, 0).max(0) as usize),
@@ -2189,6 +2278,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if IsWindowVisible(h) != 0 {
                 layout();
             }
+            0
+        }
+        MSG_LOGIN => {
+            login_done();
             0
         }
         MSG_REBUILD => {
@@ -2309,7 +2402,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_SETCURSOR => {
             let id = GetDlgCtrlID(wp as HWND) as usize;
-            let button = action(id).map_or(false, |a| !matches!(a, A::List | A::Every | A::Line(_) | A::Text(_) | A::Date(_)));
+            let button = action(id).map_or(false, |a| !matches!(a, A::List | A::Every | A::Line(_) | A::Text(_) | A::BannerLink | A::Date(_)));
             set_hot(if button && wp as HWND != h { id - FIRST_ID } else { usize::MAX });
             DefWindowProcW(h, msg, wp, lp)
         }
@@ -2512,7 +2605,7 @@ pub fn main() {
                             open_bubble(Bub::No);
                             SetFocus(h);
                         }
-                        Some(A::Text(_)) => apply(),
+                        Some(A::Text(_) | A::BannerLink) => apply(),
                         Some(A::Every | A::Date(_)) => { SetFocus(h); }
                         Some(_) => { SendMessageW(m.hwnd, BM_CLICK, 0, 0); }
                         None => {}

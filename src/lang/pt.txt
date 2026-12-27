@@ -9,7 +9,6 @@ Links copiados de uma conversa do Discord param de funcionar depois de um dia. U
 A imagem pequena só aparece junto com uma grande.
 Um botão precisa de um texto e de um link.
 O texto do botão é longo demais e será cortado.
-O tamanho do grupo só aparece ao lado da segunda linha.
 O tamanho do grupo precisa de dois números acima de 0.
 {0}: escreva algo como 2027-12-31 18:30.
 O fim precisa ser depois do início.
@@ -259,3 +258,15 @@ Status
 Minimizar
 Cancelar
 O macOS não permitiu mudar a inicialização automática: {0}
+Terceira linha
+Link da terceira linha
+O tamanho do grupo só aparece ao lado de um texto: {0}
+Seu banner
+Usar meu banner do Discord
+O Discord abre no navegador e pede sua permissão. O PresenceLoop guarda só o banner.
+Ou cole um link de imagem
+Isso muda só a prévia, não o seu perfil do Discord.
+Outro programa está atrapalhando. Tente de novo daqui a pouco.
+Seu perfil do Discord não tem banner.
+O Discord não respondeu como esperado. Tente mais tarde ou cole um link do seu banner.
+Pronto. Você pode fechar esta página e voltar ao PresenceLoop.

@@ -11,6 +11,12 @@ Collez un lien vers une image ou un GIF. Les images déjà utilisées restent da
 - Pour utiliser des fichiers envoyés sur Discord, créez votre propre application sur le [portail développeur](https://discord.com/developers/applications), ajoutez-les dans **Rich Presence > Art Assets**, puis collez son **Application ID** (jamais un token ni un secret) dans **Plus d'options > ID d'app Discord**. Ils apparaissent alors dans le sélecteur.
 - L'aperçu ne sait pas afficher tous les formats, comme le WebP sur Windows. Discord peut quand même l'afficher.
 
+## Votre bannière
+
+Discord ne donne pas votre bannière aux apps, donc l'aperçu montre un flou de votre photo de profil. Cliquez sur la bannière pour utiliser la vraie : Discord s'ouvre dans votre navigateur et demande votre accord pour lire votre profil de base. PresenceLoop pose une seule question, rend l'accès et ne garde que l'adresse de la bannière. Si vous changez de bannière, appuyez à nouveau sur le bouton.
+
+Discord ne permet pas de lire votre statut personnalisé (la bulle de texte) ni si vous êtes en ligne : l'aperçu ne peut donc pas les montrer.
+
 ## Plusieurs statuts
 
 | Souris | Clavier | Action |

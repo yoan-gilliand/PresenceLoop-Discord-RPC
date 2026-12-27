@@ -152,6 +152,16 @@ pub fn language() -> String {
     String::from_utf16_lossy(&b[..(n.max(1) - 1) as usize])
 }
 
+/// Unpredictable bytes from the system.
+pub fn random(b: &mut [u8]) -> bool {
+    let Some(f) = system_fn("bcrypt.dll", b"BCryptGenRandom\0".as_ptr()) else { return false };
+    // SAFETY: documented signature; flag 2 uses the system's own generator, which needs no handle.
+    unsafe {
+        let f: unsafe extern "system" fn(*mut c_void, *mut u8, u32, u32) -> i32 = std::mem::transmute(f);
+        f(null_mut(), b.as_mut_ptr(), b.len() as u32, 2) == 0
+    }
+}
+
 /// Looks up an optional function in a DLL loaded strictly from the Windows folder.
 pub fn system_fn(dll: &str, name: *const u8) -> Option<unsafe extern "system" fn() -> isize> {
     let d = wide(dll);

@@ -169,10 +169,10 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         }
         s
     };
-    v.name = text(F::Name, "Activity name", 128, &mut w);
-    v.details = text(F::Details, "First line", 128, &mut w);
-    v.state = text(F::State, "Second line", 128, &mut w);
-    v.large[1] = text(F::LargeText, "Picture text", 128, &mut w);
+    v.name = text(F::Name, p.line_name(F::Name), 128, &mut w);
+    v.details = text(F::Details, p.line_name(F::Details), 128, &mut w);
+    v.state = text(F::State, p.line_name(F::State), 128, &mut w);
+    v.large[1] = text(F::LargeText, if p.c[0] == 1 { "Third line" } else { "Picture text" }, 128, &mut w);
     v.small[1] = text(F::SmallText, "Small picture text", 128, &mut w);
     let url = |f: F, label: &str, max: usize, w: &mut Vec<String>| {
         let s = expand(p.t(f), c);
@@ -184,8 +184,8 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
             String::new()
         })
     };
-    v.details_url = url(F::DetailsUrl, "First line link", 256, &mut w);
-    v.state_url = url(F::StateUrl, "Second line link", 256, &mut w);
+    v.details_url = url(F::DetailsUrl, if p.c[0] == 0 { "Second line link" } else { "First line link" }, 256, &mut w);
+    v.state_url = url(F::StateUrl, if p.c[0] == 0 { "Third line link" } else { "Second line link" }, 256, &mut w);
     v.large[2] = url(F::LargeUrl, "Picture link", 256, &mut w);
     v.small[2] = url(F::SmallUrl, "Small picture link", 256, &mut w);
     for (f, label, slot) in [(F::LargeKey, "Picture", 0), (F::SmallKey, "Small picture", 1)] {
@@ -228,7 +228,7 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         (Some(a), Some(b)) => {
             v.party = Some((a, b.max(a)));
             if v.state.is_empty() {
-                w.push(tr("The group size only shows next to the second line.").into());
+                w.push(trf("The group size only shows next to a text: {0}", &[tr(p.line_name(F::State))]));
             }
         }
         (None, None) if p.t(F::PartySize).is_empty() && p.t(F::PartyMax).is_empty() => {}

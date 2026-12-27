@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// `--snapshot folder` saves a picture of every bubble and quits; used by the automatic checks.
     private func snapshot(to folder: String) {
         var steps: [(String, () -> Void)] = [
-            ("window", {}), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
+            ("window", {}), ("banner", { self.core.open(.banner) }), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
             ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
             ("settings", { self.core.open(nil); self.core.settings = true }),
         ]
