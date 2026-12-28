@@ -200,6 +200,7 @@ struct LoopCard: View {
                         .textFieldStyle(.plain).multilineTextAlignment(.center).focused($focus)
                         .onAppear { show() }
                         .onChange(of: core.s.every) { _ in show() }
+                        .onChange(of: core.s.settings[Setting.language.rawValue]) { _ in show() }
                         .onChange(of: focus) { on in
                             if on { text = core.s.every } else { core.act("every", 0, text); show() }
                         }
