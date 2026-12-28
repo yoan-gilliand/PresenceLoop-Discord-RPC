@@ -92,7 +92,7 @@ Actualizar a {0}
 Actualizando...
 Reiniciando...
 PresenceLoop {0} está disponible
-Haz clic aquí para abrir PresenceLoop y actualizar.
+Haz clic aquí para actualizar. Tarda unos segundos.
 ¿Abrir la página de descarga?
 Otra app ya usa {0}.
 "{0}" no es un atajo. Prueba Ctrl+Alt+H.
@@ -270,3 +270,13 @@ Otro programa lo impide. Inténtalo de nuevo en un momento.
 Tu perfil de Discord no tiene banner.
 Discord no respondió como se esperaba. Inténtalo más tarde o pega un enlace a tu banner.
 Listo. Puedes cerrar esta página y volver a PresenceLoop.
+Sin condiciones: puede mostrarse en cualquier momento.
+Ahora mismo: no, está esperando.
+Ahora mismo: sí, puede mostrarse.
+Esperando su aplicación, horas o días
+Tus amigos ven: {0}
+PresenceLoop {0} está listo
+Tarda unos segundos. Tus estados se quedan como están.
+Actualizar ahora
+Más tarde
+Quitar de la lista

@@ -40,7 +40,7 @@ enum A {
     // The list of statuses and the automatic switching.
     List, New, Loop, Less, Every, Longer,
     // Around the card.
-    Settings, Power, Extra, Update,
+    Settings, Power, Extra, Update, Later,
     // On the card: these open a bubble.
     Banner, Verb, Big, Small, Line(u8), Timer, Btn(u8),
     // In a bubble.
@@ -101,7 +101,7 @@ const REFRESH: [u32; 5] = [15, 30, 60, 120, 300];
 
 /// The parts of the window's state that aren't worth keeping between runs.
 #[derive(Clone, Copy)]
-struct Ui { page: bool, bub: Bub, pics: usize, rec: Option<G> }
+struct Ui { page: bool, bub: Bub, pics: usize, rec: Option<G>, later: bool }
 
 fn loop_height(s: &St) -> i32 {
     if s.cfg.on(T::Rotation) { 144 } else { 98 }
@@ -294,7 +294,8 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
         }
         Bub::Extra => {
             let d = &s.draft;
-            v.push(node(A::Label, ix, y - 5, iw, 21, Y::Label { bold: true, dim: false, wrap: false }, t("Show it by itself")));
+            let view = live::build(d, &s.ctx(d.uid));
+            v.push(node(A::Label, ix, y - 5, iw, 21, Y::Label { bold: true, dim: false, wrap: false }, t("Only show it")));
             y += 21;
             let right = |a: A, y: i32, text: &str| node(a, ix + 140, y, iw - 140, 34, Y::Box, text);
             v.push(node(A::Label, ix, y, 137, 34, plain, t("With this app")));
@@ -316,7 +317,9 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             for (i, n) in WEEK.iter().enumerate() {
                 v.push(node(A::Day(i as u8), ix + i as i32 * 38, y, 34, 34, Y::Day(day_on(d.t(F::Days), i)), t(n)));
             }
-            y += 55;
+            y += 36;
+            v.push(node(A::Label, ix, y, iw, 21, small, s.may_show_text()));
+            y += 34;
             for (l, a) in [("Under your name", A::Shown), ("Group size", A::Label), ("Name in the list", A::Text(F::Title)), ("Discord app ID", A::Text(F::AppId))] {
                 v.push(node(A::Label, ix, y, 137, 34, plain, t(l)));
                 match a {
@@ -329,6 +332,10 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
                     _ => v.push(node(a, ix + 140, y, iw - 140, 34, Y::Edit, if a == A::Text(F::AppId) { t("Built in") } else { t("Automatic") })),
                 }
                 y += 39;
+                if a == A::Shown {
+                    v.push(node(A::Label, ix, y - 5, iw, 21, small, &s.member_text(&view)));
+                    y += 21;
+                }
             }
             y += 3;
             v.push(node(A::Duplicate, ix, y, 128, 34, Y::Box, t("Duplicate")));
@@ -381,16 +388,17 @@ fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
     let label = t(if ui.page { "Done" } else { "Settings" });
     let sw = wide(label) + 47;
     add(A::Settings, W - 21 - sw, 21, sw, 34, Y::Box, label);
+    // An update stays in sight, next to the settings, until it is installed.
+    if let Some(l) = update_label() {
+        let uw = wide(&l) + 34;
+        add(A::Update, W - 21 - sw - 8 - uw, 21, uw, 34, Y::Main, &l);
+    }
     if ui.page {
         for (x, y, _, _, rows) in group_boxes(s, ui) {
             for (i, (a, l, value)) in rows.into_iter().enumerate() {
                 let style = if let A::Toggle(x) = a { Y::Switch(s.cfg.on(x)) } else { Y::Value };
                 v.push(Node { a, x: x + 8, y: y + 29 + i as i32 * GROUP_ROW, w: 349 - 16, h: GROUP_ROW, style, text: t(l).into(), value });
             }
-        }
-        if update_label().is_some() {
-            let l = update_label().unwrap_or_default();
-            v.push(Node { a: A::Update, x: W - 21 - 262, y: H - 47, w: 262, h: 34, style: Y::Main, text: l, value: String::new() });
         }
         return v;
     }
@@ -418,17 +426,32 @@ fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
         let (_, nodes, h) = bubble(s, ui);
         let top = bubble_top(s, ui, h);
         v.extend(nodes.into_iter().map(|n| Node { y: n.y + top, ..n }));
-    } else if let Some(l) = update_label() {
-        add(A::Update, BX + 13, H - 47, 262, 34, Y::Main, &l);
     }
     v
+}
+/// The page that covers everything when there is an update, until the user installs it or says "Later".
+/// Gives its title, and whether there is still something to answer.
+fn asking() -> Option<(String, bool)> {
+    let ui = ui();
+    match update::state() {
+        _ if ui.later || ui.bub != Bub::No || ui.rec.is_some() => None,
+        update::State::Available { version, .. } => Some((tf("PresenceLoop {0} is ready", &[&version]), true)),
+        _ => update_label().map(|l| (l, false)),
+    }
+}
+fn ask_scene(open: bool) -> Vec<Node> {
+    if !open {
+        return Vec::new();
+    }
+    let make = |a: A, y: i32, style: Y, text: &str| Node { a, x: (W - 262) / 2, y, w: 262, h: 42, style, text: text.into(), value: String::new() };
+    vec![make(A::Update, 322, Y::Main, t("Update now")), make(A::Later, 372, Y::Box, t("Later"))]
 }
 
 // ---------------------------------------------------------------- state
 
 thread_local! {
     static STATE: RefCell<Option<St>> = const { RefCell::new(None) };
-    static UI: Cell<Ui> = const { Cell::new(Ui { page: false, bub: Bub::No, pics: 0, rec: None }) };
+    static UI: Cell<Ui> = const { Cell::new(Ui { page: false, bub: Bub::No, pics: 0, rec: None, later: false }) };
     static LOADING: Cell<bool> = const { Cell::new(false) };
     static SCALE: Cell<i32> = const { Cell::new(9600) };
     static DPI: Cell<i32> = const { Cell::new(96) };
@@ -607,6 +630,14 @@ fn paint(h: HWND) {
         if let Some(mut c) = Canvas::new(screen, ps.rcPaint) {
             let u = unit();
             c.fill(rc(0, 0, W + 50, H + 50), p.bg);
+            if let Some((title, _)) = asking() {
+                text(c.dc, &title, rc(89, 212, W - 178, 42), BIG, p.text, LINE | DT_CENTER);
+                text(c.dc, t("It takes a few seconds. Your statuses stay as they are."), rc(89, 258, W - 178, 42), BODY, p.dim, DT_WORDBREAK | DT_CENTER);
+                c.show();
+                drop(c);
+                EndPaint(h, &ps);
+                return;
+            }
             c.fill(rc(0, 0, SIDE, H + 50), p.side);
             let ly = H - 13 - v.lh;
             c.round(rc(13, ly, 207, v.lh), 13.0 * u, if p.dark { 0x1C1C1C } else { p.panel });
@@ -637,7 +668,7 @@ fn paint(h: HWND) {
                     c.round(rc(BX, top, BW, bh), 13.0 * u, PAPER.bg);
                     text(c.dc, t(title), rc(BX + 13, top + 11, BW - 60, 34), TITLE, PAPER.text, LINE);
                     if ui.bub == Bub::Extra {
-                        c.fill(rc(BX + 13, top + 55 + 21 + 39 + 42 + 43, BW - 26, 1), PAPER.hover);
+                        c.fill(rc(BX + 13, top + 55 + 21 + 39 + 42 + 36 + 26, BW - 26, 1), PAPER.hover);
                     }
                 } else {
                     text(c.dc, t("Click anything on your card to change it."), rc(BX + 13, 233, 250, 89), BIG, p.text, DT_WORDBREAK);
@@ -670,21 +701,8 @@ fn paint(h: HWND) {
 fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), problems: &[String]) {
     let u = unit();
     let user = rpc::user();
-    let avatar = user.as_ref().and_then(|u| u.picture()).map(|a| picture("", &a));
     c.round(rc(CX, CY, CW, CH), 13.0 * u, p.panel);
-    let (ax, ay) = ((CX + 59) as f32 * u, (CY + 93) as f32 * u);
-    c.dot(ax, ay, 43.0 * u, p.panel);
-    match avatar {
-        Some(Got::Ready(pic, _)) => c.picture(rc(CX + 21, CY + 55, 76, 76), 38.0 * u, &pic, 256),
-        _ => {
-            c.dot(ax, ay, 38.0 * u, p.card);
-            let first: String = user.as_ref().map_or("?", |u| &u.name).chars().take(1).collect::<String>().to_uppercase();
-            text(c.dc, &first, rc(CX + 21, CY + 55, 76, 76), BIG, p.text, LINE | DT_CENTER);
-        }
-    }
-    if let Some(Got::Ready(o, _)) = user.as_ref().and_then(|u| u.ornament()).map(|o| picture("", &o)) {
-        c.picture(rc(CX + 13, CY + 47, 92, 92), 0.0, &o, 256);
-    }
+    draw_face(c, p, (0, 0));
     let (name, sub) = match &user { Some(u) => (u.name.as_str(), u.username.as_str()), None => (t("Your profile"), t("Open Discord to see it here")) };
     text(c.dc, name, rc(CX + 118, CY + 95, CW - 131, 26), TITLE, p.text, LINE);
     text(c.dc, sub, rc(CX + 118, CY + 119, CW - 131, 21), SMALL, p.dim, LINE);
@@ -709,6 +727,30 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
     let area = rc(CX + 16, y, room, 34);
     let th = measure(c.dc, &line.0, area, SMALL, DT_WORDBREAK).1;
     text(c.dc, &line.0, RECT { top: area.top + ((area.bottom - area.top) - th).max(0) / 2, bottom: area.bottom + px(8), ..area }, SMALL, p.text, DT_WORDBREAK);
+}
+
+/// The profile picture and the ornament around it. It lies over the edge of the banner, which is a window of
+/// its own, so both draw it; `off` is where the banner starts, in pixels.
+fn draw_face(c: &mut Canvas, p: &Pal, off: (i32, i32)) {
+    let u = unit();
+    let at = |x: i32, y: i32, w: i32, h: i32| {
+        let r = rc(x, y, w, h);
+        RECT { left: r.left - off.0, right: r.right - off.0, top: r.top - off.1, bottom: r.bottom - off.1 }
+    };
+    let user = rpc::user();
+    let (x, y) = ((CX + 59) as f32 * u - off.0 as f32, (CY + 93) as f32 * u - off.1 as f32);
+    c.dot(x, y, 43.0 * u, p.panel);
+    match user.as_ref().and_then(|u| u.picture()).map(|a| picture("", &a)) {
+        Some(Got::Ready(pic, _)) => c.picture(at(CX + 21, CY + 55, 76, 76), 38.0 * u, &pic, 256),
+        _ => {
+            c.dot(x, y, 38.0 * u, p.card);
+            let first: String = user.as_ref().map_or("?", |u| &u.name).chars().take(1).collect::<String>().to_uppercase();
+            text(c.dc, &first, at(CX + 21, CY + 55, 76, 76), BIG, p.text, LINE | DT_CENTER);
+        }
+    }
+    if let Some(Got::Ready(o, _)) = user.as_ref().and_then(|u| u.ornament()).map(|o| picture("", &o)) {
+        c.picture(at(CX + 13, CY + 47, 92, 92), 0.0, &o, 256);
+    }
 }
 
 /// The banner: the user's own once they asked for it, otherwise a soft blur of the profile picture.
@@ -933,6 +975,7 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
             match a {
                 A::Banner => {
                     draw_banner(c, r, &p);
+                    draw_face(c, &p, (px(CX), px(CY)));
                     if lit || which == Bub::Banner {
                         c.dot(r.right as f32 - 26.0 * u, r.top as f32 + 26.0 * u, 14.0 * u, p.bg);
                         c.icon(Icon::Pencil, r.right as f32 - 26.0 * u, r.top as f32 + 26.0 * u, u, p.text);
@@ -946,15 +989,26 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
                 }
                 _ => {
                     let key = if a == A::Big { &big } else { &n.text };
+                    // Behind a see-through picture: the colour of the card, where it will end up.
+                    let under = |c: &mut Canvas, r: RECT, rad: f32| if a != A::Big { c.round(r, rad, page.card) };
                     let ring = if a == A::Big { which == Bub::Big } else { *key == if which == Bub::Small { small.clone() } else { big.clone() } };
                     if ring || focused {
                         c.round(r, 8.0 * u, p.text);
                         let i = 3;
                         let inner = RECT { left: r.left + px(i), right: r.right - px(i), top: r.top + px(i), bottom: r.bottom - px(i) };
                         c.round(inner, 6.0 * u, back);
+                        under(c, inner, 6.0 * u);
                         draw_picture(c, inner, 6.0 * u, &app, key, &p, lit);
                     } else {
+                        under(c, r, 8.0 * u);
                         draw_picture(c, r, 8.0 * u, &app, key, &p, lit);
+                    }
+                    // Taking a picture out of the list; those uploaded to a Discord app aren't ours to remove.
+                    if a != A::Big && (lit || focused) && key.contains("://") {
+                        let (x, y) = (r.right as f32 - 14.0 * u, r.top as f32 + 14.0 * u);
+                        c.dot(x, y, 11.0 * u, 0xFFFFFF);
+                        c.dot(x, y, 10.0 * u, 0x1C1C1C);
+                        c.icon(Icon::Close, x, y, u * 0.9, 0xFFFFFF);
                     }
                 }
             }
@@ -973,7 +1027,7 @@ fn layout() {
     // SAFETY: a DC for measuring, released below.
     let dc = unsafe { GetDC(h) };
     let wide_of = |s: &str| (measure(dc, s, rc(0, 0, 500, 34), BODY, DT_SINGLELINE).0 as f32 / unit()).ceil() as i32;
-    let nodes = st(|s| scene(s, &ui, &wide_of));
+    let nodes = if let Some((_, open)) = asking() { Some(ask_scene(open)) } else { st(|s| scene(s, &ui, &wide_of)) };
     // SAFETY: from GetDC above.
     unsafe { ReleaseDC(h, dc) };
     let Some(nodes) = nodes else { return };
@@ -1033,14 +1087,6 @@ unsafe fn place(n: &Node, c: HWND, after: HWND) {
         r = RECT { left: r.left + pad, right: r.right - pad, top, bottom: top + line };
     }
     SetWindowPos(c, after, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
-    if n.a == A::Banner {
-        // The profile picture overlaps the banner; that part belongs to the window behind.
-        let all = CreateRectRgn(0, 0, r.right - r.left, r.bottom - r.top);
-        let cut = CreateEllipticRgn(px(16), px(50), px(102) + 1, px(136) + 1);
-        CombineRgn(all, all, cut, RGN_DIFF);
-        DeleteObject(cut as HGDIOBJ);
-        SetWindowRgn(c, all, 0);
-    }
     if n.a == A::Small {
         SetWindowRgn(c, CreateEllipticRgn(0, 0, r.right - r.left + 1, r.bottom - r.top + 1), 0);
     }
@@ -1116,6 +1162,10 @@ fn sync_texts() {
                 }
                 let v = live::build(&s.draft, &s.ctx(s.draft.uid));
                 let shown = live::expand(raw.trim(), &s.ctx(s.draft.uid));
+                if shown.is_empty() {
+                    // Our own hint: the one Windows draws is too dark to read on a dark card.
+                    return NODES.with(|n| n.borrow().iter().find(|n| n.a == a).map(|n| n.text.clone()));
+                }
                 Some(match v.party { Some((a, b)) if f == F::State && !shown.is_empty() => format!("{shown} {}", tf("({0} of {1})", &[&a.to_string(), &b.to_string()])), _ => shown })
             }
             A::Text(f) => Some(s.draft.f[f as usize].clone()),
@@ -1176,7 +1226,7 @@ fn open_bubble(b: Bub) {
     if ui().bub == b {
         return;
     }
-    UI.with(|u| u.set(Ui { bub: b, pics: 0, page: false, rec: None }));
+    UI.with(|u| u.set(Ui { bub: b, pics: 0, page: false, rec: None, ..u.get() }));
     // SAFETY: our own windows. A line left with the focus wouldn't open its bubble when clicked again.
     unsafe {
         let on = action(GetDlgCtrlID(GetFocus()) as usize);
@@ -1220,7 +1270,7 @@ fn set_rowhot(v: (i32, bool)) {
 
 /// Edits another status, without showing it yet.
 fn select_row(n: usize) {
-    UI.with(|u| u.set(Ui { bub: Bub::No, page: false, pics: 0, rec: None }));
+    UI.with(|u| u.set(Ui { bub: Bub::No, page: false, pics: 0, rec: None, ..u.get() }));
     st(|s| {
         s.hold = false;
         s.select_row(n);
@@ -1530,9 +1580,9 @@ fn install_update() {
 fn update_done(installing: bool) {
     match update::state() {
         update::State::Available { version, .. } => {
-            let told = st(|s| std::mem::replace(&mut s.told, version.clone()) == version).unwrap_or(true);
-            if !told {
-                balloon(&tf("PresenceLoop {0} is available", &[&version]), t("Click here to open PresenceLoop, then press Update."));
+            // SAFETY: plain query on our own window. While it is open, the window itself does the asking.
+            if unsafe { IsWindowVisible(main_wnd()) == 0 } {
+                balloon(&tf("PresenceLoop {0} is available", &[&version]), t("Click here to update. It takes a few seconds."));
             }
         }
         update::State::Installed => {
@@ -1548,7 +1598,12 @@ fn update_done(installing: bool) {
             }
             return quit();
         }
-        update::State::Failed(e) if installing => {
+        // Often there is no network yet right after the computer starts.
+        update::State::Failed(_) if !installing => {
+            // SAFETY: a timer on our own window.
+            unsafe { SetTimer(main_wnd(), TIMER_UPDATE, 600_000, None) };
+        }
+        update::State::Failed(e) => {
             if message(&format!("{}\n\n{}", t(&e), t("Open the download page instead?")), MB_ICONWARNING | MB_YESNO) == IDYES {
                 open(update::PAGE);
             }
@@ -1654,6 +1709,15 @@ fn hotkeys() {
 }
 fn show_window() {
     let h = main_wnd();
+    // SAFETY: plain query on our own window.
+    if unsafe { IsWindowVisible(h) == 0 } {
+        // Opening the window brings the question about an update back.
+        UI.with(|u| u.set(Ui { later: false, ..u.get() }));
+        let last = CHECKED.with(|c| c.get());
+        if last > 0 && sys::now_ms() - last > 1_800_000 {
+            schedule_updates(true);
+        }
+    }
     // SAFETY: our own window.
     unsafe {
         ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
@@ -1917,7 +1981,15 @@ fn clicked(a: A) {
             let showing = st(|s| s.on && s.active == Some(s.sel)).unwrap_or(false);
             if showing { toggle(Some(false)) } else { st(|s| s.save_and_show()); evaluate() }
         }
-        A::Update => install_update(),
+        A::Update => {
+            open_bubble(Bub::No);
+            UI.with(|u| u.set(Ui { later: false, rec: None, ..u.get() }));
+            install_update();
+        }
+        A::Later => {
+            UI.with(|u| u.set(Ui { later: true, ..u.get() }));
+            layout();
+        }
         A::Banner => open_bubble(Bub::Banner),
         A::Login => login(),
         A::Verb => open_bubble(Bub::Verb),
@@ -1936,6 +2008,7 @@ fn clicked(a: A) {
             UI.with(|u| u.set(Ui { pics: (u.get().pics + if on { 1 } else { pages - 1 }) % pages, ..u.get() }));
             layout();
         }
+        A::Pic(_) if on_cross(at) => forget_picture(a),
         A::Pic(_) | A::RemovePic => {
             let key = if a == A::RemovePic { String::new() } else { node(a).map(|n| n.text).unwrap_or_default() };
             let f = if ui().bub == Bub::Small { F::SmallKey } else { F::LargeKey };
@@ -2024,6 +2097,26 @@ fn clicked(a: A) {
     }
 }
 
+/// Is the mouse on the little cross of this picture?
+fn on_cross(h: HWND) -> bool {
+    // SAFETY: plain queries about our own window.
+    unsafe {
+        let (mut pt, mut r) = (std::mem::zeroed::<POINT>(), std::mem::zeroed::<RECT>());
+        GetCursorPos(&mut pt);
+        GetWindowRect(h, &mut r);
+        pt.x >= r.right - px(28) && pt.x < r.right && pt.y >= r.top && pt.y < r.top + px(28)
+    }
+}
+/// Takes a picture out of the picker. Statuses that use it keep it.
+fn forget_picture(a: A) {
+    let Some(key) = node(a).map(|n| n.text).filter(|k| k.contains("://")) else { return };
+    st(|s| {
+        s.cfg.forget_image(&key);
+        s.save();
+    });
+    layout();
+}
+
 /// Asks Discord for the real banner; see account.rs.
 fn login() {
     let Some((url, l)) = account::begin() else {
@@ -2095,7 +2188,8 @@ fn record(g: G, key: u16) {
     layout();
 }
 
-/// Looks once now (or shortly after launch) and then daily, but only while the setting is on.
+thread_local!(static CHECKED: Cell<i64> = const { Cell::new(0) });
+/// Looks once now (or shortly after launch) and then every six hours, but only while the setting is on.
 fn schedule_updates(now: bool) {
     let on = st(|s| s.cfg.on(T::Updates)).unwrap_or(false);
     // SAFETY: a timer on our own window.
@@ -2104,9 +2198,10 @@ fn schedule_updates(now: bool) {
             KillTimer(main_wnd(), TIMER_UPDATE);
         } else if now {
             check_updates();
-            SetTimer(main_wnd(), TIMER_UPDATE, 86_400_000, None);
+            CHECKED.with(|c| c.set(sys::now_ms()));
+            SetTimer(main_wnd(), TIMER_UPDATE, 6 * 3_600_000, None);
         } else {
-            SetTimer(main_wnd(), TIMER_UPDATE, 10_000, None);
+            SetTimer(main_wnd(), TIMER_UPDATE, 3_000, None);
         }
     }
 }
@@ -2211,7 +2306,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let n = action(GetDlgCtrlID(lp as HWND) as usize).and_then(node);
             let (ink, back) = match n {
                 Some(n) if in_bubble(&n) => (PAPER.text, 0xFFFFFF),
-                Some(Node { a: A::Line(i), .. }) => (p.text, if ui().bub == Bub::Line(i) || GetFocus() == lp as HWND { p.hover } else { p.card }),
+                Some(Node { a: A::Line(i), .. }) => (if ui().bub != Bub::Line(i) && st(|s| s.draft.lines().get(i as usize).map_or(true, |&f| s.draft.t(f).is_empty())).unwrap_or(false) { p.dim } else { p.text }, if ui().bub == Bub::Line(i) || GetFocus() == lp as HWND { p.hover } else { p.card }),
                 Some(Node { a: A::Every, .. }) => (p.text, p.card),
                 _ => (p.text, p.side),
             };
@@ -2591,6 +2686,16 @@ pub fn main() {
                 }
                 if m.wParam == VK_F2 as usize {
                     rename();
+                    continue;
+                }
+                if m.wParam == VK_DELETE as usize {
+                    if let Some(a @ A::Pic(_)) = action(GetDlgCtrlID(m.hwnd) as usize) {
+                        forget_picture(a);
+                        continue;
+                    }
+                }
+                if m.wParam == VK_ESCAPE as usize && asking().is_some() {
+                    clicked(A::Later);
                     continue;
                 }
                 if m.wParam == VK_ESCAPE as usize {

@@ -44,8 +44,23 @@ struct Accent {
     }
 }
 
+/// Covers everything when there is an update, until the user installs it or says "Later".
+struct UpdatePage: View {
+    let title: String
+    let busy: Bool
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(title).font(.system(size: 21, weight: .semibold))
+            Text(t("It takes a few seconds. Your statuses stay as they are.")).foregroundStyle(Color.dim).padding(.bottom, 21)
+            if !busy { Button(t("Update now")) { Updates.shared.install() }.buttonStyle(Soft(fill: .ink, ink: .page, wide: true)).keyboardShortcut(.defaultAction) }
+            if !busy { Button(t("Later")) { Updates.shared.later = true }.buttonStyle(Soft(wide: true)).keyboardShortcut(.cancelAction) }
+        }
+        .frame(width: 377).padding(.horizontal, 58).frame(width: 987, height: 610).background(Color.page)
+    }
+}
 struct RootView: View {
     @ObservedObject var core = Core.shared
+    @ObservedObject var updates = Updates.shared
     var body: some View {
         HStack(spacing: 0) {
             Sidebar().frame(width: sideWidth).background(Color.side)
@@ -56,6 +71,7 @@ struct RootView: View {
         }
         .frame(width: 987, height: 610)
         .background(Color.page)
+        .overlay { if core.bubble == nil, let v = updates.asking { UpdatePage(title: v, busy: updates.state == .downloading) } }
         .foregroundStyle(Color.ink)
         .font(.system(size: 13))
         .tint(Accent.now.fill)
@@ -298,8 +314,10 @@ struct ProfilePage: View {
             Color.page.contentShape(Rectangle()).onTapGesture { core.open(nil) }
             ProfileCard().frame(width: cardWidth, height: 513).offset(x: 34, y: 21)
             footer.frame(width: cardWidth, height: 34).offset(x: 34, y: 555)
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
+                // An update stays in sight until it is installed.
+                if let l = updates.label { Button(l) { updates.install() }.buttonStyle(Soft(fill: .ink, ink: .page)) }
                 Button { core.open(nil); core.settings = true } label: { Label(t("Settings"), systemImage: "slider.horizontal.3") }.buttonStyle(Soft())
             }
             .padding(.top, 21).padding(.trailing, 21)
@@ -310,9 +328,6 @@ struct ProfilePage: View {
                     Text(t("Click anything on your card to change it.")).font(.system(size: 21, weight: .semibold))
                     Text(t("Your friends see it right away.")).foregroundStyle(Color.dim)
                     Spacer()
-                    if let l = updates.label {
-                        Button(l) { updates.install() }.buttonStyle(Soft(fill: .ink, ink: .page, wide: true))
-                    }
                 }
                 .frame(width: 250, height: 356, alignment: .leading).offset(x: 445, y: 233)
             }
@@ -609,11 +624,16 @@ struct VerbBubble: View {
         if core.s.choices[Choice.type.rawValue] != 0 { PaperField(core.s.appName, .name) }
     }
 }
+/// The colour of the card on this computer, also inside a bubble, which is always light.
+var cardBehind: Color { Color(rgb: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0x2C2C2C : 0xEFEFEF) }
 struct PictureBubble: View {
     @ObservedObject var core = Core.shared
     @ObservedObject var pictures = Pictures.shared
     let big: Bool
     @State private var page = 0
+    @State private var over: String?
+    /// Takes a picture out of the picker. Statuses that use it keep it.
+    func forget(_ k: String) { core.act("forget", 0, k) }
     var body: some View {
         let key: Field = big ? .largeKey : .smallKey
         // Pictures used before, then those uploaded to the Discord application.
@@ -626,10 +646,22 @@ struct PictureBubble: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(82), spacing: 9), count: 3), spacing: 9) {
                 ForEach(here, id: \.self) { k in
                     Button { core.set(key, k); core.apply() } label: {
-                        Picture(app: core.s.app, key: k).frame(width: 82, height: 82).clipShape(RoundedRectangle(cornerRadius: 8))
+                        // The colour of the card shows through a see-through picture, as it will there.
+                        Picture(app: core.s.app, key: k).frame(width: 82, height: 82).background(cardBehind).clipShape(RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(core.field(key) == k ? Paper.ink : .clear, lineWidth: 3)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(k)
+                    .overlay(alignment: .topTrailing) {
+                        if over == k, k.contains("://") {
+                            Button { forget(k) } label: {
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).frame(width: 20, height: 20)
+                                    .background(Color(rgb: 0x1C1C1C), in: Circle()).overlay(Circle().strokeBorder(.white)).padding(4).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityLabel(t("Remove from the list"))
+                        }
+                    }
+                    .onHover { inside in over = inside ? k : (over == k ? nil : over) }
+                    .contextMenu { if k.contains("://") { Button(t("Remove from the list")) { forget(k) } } }
                 }
             }
             if pages > 1 {
@@ -789,7 +821,7 @@ struct MoreBubble: View {
         if p.runModal() == .OK, let u = p.url { flip(app: u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ",", with: "")) }
     }
     var body: some View {
-        Text(t("Show it by itself")).fontWeight(.semibold)
+        Text(t("Only show it")).fontWeight(.semibold)
         line(t("With this app")) {
             Menu {
                 let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName).filter { !$0.contains(",") }
@@ -827,6 +859,7 @@ struct MoreBubble: View {
                 .buttonStyle(.plain).accessibilityLabel(t(week[d])).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        note(core.s.mayShow)
         Rectangle().fill(Color(rgb: 0xD8D8D8)).frame(height: 1).padding(.vertical, 3)
         line(t("Under your name")) {
             Menu {
@@ -834,6 +867,7 @@ struct MoreBubble: View {
             } label: { Text(t(core.s.displays[core.s.choices[Choice.display.rawValue]])) }
             .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
         }
+        note(core.s.memberText)
         line(t("Group size")) {
             PaperField("2", .partySize)
             Text("/")
@@ -846,6 +880,7 @@ struct MoreBubble: View {
             Button(t("Delete")) { core.deleteSelected() }.buttonStyle(Paper.button)
         }
     }
+    func note(_ s: String) -> some View { Text(s).font(.system(size: 11)).foregroundStyle(Paper.dim).lineLimit(1) }
     func line<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 5) {
             Text(label).lineLimit(1).frame(width: 118, alignment: .leading)

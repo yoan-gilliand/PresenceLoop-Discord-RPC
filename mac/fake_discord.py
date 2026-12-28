@@ -31,7 +31,7 @@ while True:
             op, n = struct.unpack("<II", read(c, 8))
             print(f"op{op} {read(c, n).decode()}", flush=True)
             if op == 0:
-                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "username"}}, "nonce": None})
+                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"id": "1", "avatar": "x", "username": "username", "avatar_decoration_data": {"asset": "deco"}}}, "nonce": None})
             elif op == 1:
                 send(c, {"cmd": "SET_ACTIVITY", "evt": None, "data": {}, "nonce": "1"})
     except (EOFError, ConnectionError):

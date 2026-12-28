@@ -4,7 +4,7 @@
 
 ## Images
 
-Collez un lien vers une image ou un GIF. Les images déjà utilisées restent dans le sélecteur.
+Collez un lien vers une image ou un GIF. Les images déjà utilisées restent dans le sélecteur. Pour en retirer une, passez dessus et cliquez sur la croix ; les statuts qui l'utilisent la gardent.
 
 - Discord n'accepte que des liens : un fichier de votre ordinateur doit d'abord être en ligne.
 - Les liens copiés depuis une conversation Discord ne marchent plus après un jour.
@@ -31,7 +31,7 @@ La colonne clavier concerne Windows.
 
 **Défilement auto** affiche les statuts cochés à tour de rôle. Utilisez − et +, ou cliquez sur la durée et tapez `45`, `1m30` ou `2h` (5 secondes au minimum). Il attend pendant que vous modifiez le statut affiché.
 
-Dans **Plus d'options**, un statut peut s'afficher tout seul avec une app, ou à certaines heures et certains jours. Si plusieurs correspondent, le plus haut dans la liste gagne. Un choix à la main l'emporte jusqu'à ce que la situation change.
+Dans **Plus d'options**, **L'afficher seulement** lie un statut à une app, à des heures ou à des jours. En dehors, il reste caché et **Défilement auto** le saute. Quand son moment arrive, il s'affiche tout seul : un statut lié à une app passe toujours en premier, un statut lié à des heures ou des jours continue d'alterner s'il est coché pour **Défilement auto**. Si plusieurs correspondent, le plus haut dans la liste gagne. **Afficher** l'emporte jusqu'à ce que la situation change.
 
 ## Texte dynamique
 
@@ -54,7 +54,7 @@ Activez le partage d'activité dans les réglages de confidentialité des activi
 
 - **L'app Discord :** le canal local `discord-ipc-N`. Aucun token n'est demandé.
 - **Images :** quand la fenêtre est ouverte, l'aperçu charge vos liens d'images depuis leurs sites, et votre photo de profil et vos images envoyées depuis Discord. Désactivez **Charger les images** pour l'éviter.
-- **Mises à jour :** si **Chercher les mises à jour** est activé, l'app lit la dernière version de ce projet sur GitHub au lancement puis une fois par jour. Elle ne télécharge et ne remplace le programme que si vous appuyez sur le bouton, après avoir vérifié le fichier avec le SHA-256 publié.
+- **Mises à jour :** si **Chercher les mises à jour** est activé, l'app lit la dernière version de ce projet sur GitHub au lancement, toutes les six heures et quand vous ouvrez la fenêtre. Une nouvelle version est proposée dès l'ouverture de la fenêtre. Elle ne télécharge et ne remplace le programme que si vous appuyez sur **Mettre à jour**, après avoir vérifié le fichier avec le SHA-256 publié.
 - **Réglages :** `%APPDATA%\PresenceLoop\PresenceLoop.ini` sur Windows, `~/Library/Application Support/PresenceLoop/PresenceLoop.ini` sur Mac. Sur Windows, pour une version portable, mettez un fichier `PresenceLoop.ini` à côté du programme.
 - **Démarrage :** une entrée dans la clé `Run` de votre utilisateur Windows, ou un élément d'ouverture sur Mac, seulement si vous l'activez.
 - **Programmes ouverts :** leurs noms, pour les règles liées à une app, et les titres des fenêtres seulement pour lister les apps ouvertes quand vous en choisissez une.

@@ -117,6 +117,7 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
         }
         "saveshow" => s.save_and_show(),
         "apply" => s.apply(),
+        "forget" => { s.cfg.forget_image(&text); s.save() }
         "hold" => s.set_hold(a != 0),
         "language" => lang::set_system(&text),
         "save" => s.save(),
@@ -249,6 +250,8 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("displays").list(s.draft.display_names(), |j, d| j.s(d));
             j.key("timers").list(s.draft.timers(), |j, n| j.raw(n));
             j.key("appName").s(s.app_name());
+            j.key("mayShow").s(s.may_show_text());
+            j.key("memberText").s(&s.member_text(&v));
             j.key("app").s(St::app_id(&s.draft));
             let u = rpc::user().unwrap_or_default();
             j.key("user").s(&u.name);
@@ -385,6 +388,29 @@ mod tests {
             assert_eq!(St::app_id(&Profile::default()), crate::state::BUILT_IN_APP);
             assert!(json::parse(own(pl_options()).unwrap().as_bytes()).is_some());
 
+            // Outside its hours a status is never shown by itself, not even when nothing else is left...
+            let look = |k: &str| json::parse(own(pl_snapshot()).unwrap().as_bytes()).unwrap().text(k).unwrap().to_string();
+            run("hold", 1, "");
+            run("field", F::Programs as i64, "");
+            run("field", F::Hours as i64, "00:00-00:00");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!((look("mayShow"), look("status")), ("Right now: no, it waits.".into(), "Waiting for its app, hours or days".into()));
+            // ...unless the user insists, until the rules change.
+            run("saveshow", 0, "");
+            pl_evaluate();
+            assert_eq!(look("status"), "Live on Discord");
+            run("field", F::Hours as i64, "00:00-00:00, 1:00-1:00");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("status"), "Waiting for its app, hours or days");
+            run("field", F::Hours as i64, "00:00-24:00");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("status"), "Live on Discord");
+            assert_eq!(look("memberText"), "Friends see: Listening to Modelling");
+
+            run("hold", 0, "");
             run("move", 1000, "");
             run("member", 0, "");
             assert_eq!(run("import", 0, "x\n<html>"), None);

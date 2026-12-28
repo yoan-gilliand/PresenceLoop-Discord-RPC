@@ -43,7 +43,7 @@ Minutes
 Hours : minutes : seconds
 Button text
 Discord hides your own buttons from you. Your friends do see them.
-Show it by itself
+Only show it
 With this app
 Choose
 Between
@@ -92,7 +92,7 @@ Update to {0}
 Updating...
 Restarting...
 PresenceLoop {0} is available
-Click here to open PresenceLoop, then press Update.
+Click here to update. It takes a few seconds.
 Open the download page instead?
 Another app already uses {0}.
 "{0}" isn't a shortcut. Try Ctrl+Alt+H.
@@ -270,3 +270,13 @@ Another program is in the way. Try again in a moment.
 Your Discord profile has no banner.
 Discord didn't answer as expected. Try again later, or paste a link to your banner.
 Done. You can close this page and go back to PresenceLoop.
+No condition: it can show at any time.
+Right now: no, it waits.
+Right now: yes, it can show.
+Waiting for its app, hours or days
+Friends see: {0}
+PresenceLoop {0} is ready
+It takes a few seconds. Your statuses stay as they are.
+Update now
+Later
+Remove from the list

@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func rebuildMenu() { NSApp.mainMenu = mainMenu() }
     @objc func showWindow() {
+        if !window.isVisible { Updates.shared.opened() }
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -165,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var steps: [(String, () -> Void)] = [
             ("window", {}), ("banner", { self.core.open(.banner) }), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
             ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
-            ("settings", { self.core.open(nil); self.core.settings = true }),
+            ("zupdate", { self.core.open(nil); Updates.shared.state = .available(version: "1.1.2", hash: "") }), ("zsettings", { Updates.shared.later = true; self.core.open(nil); self.core.settings = true }),
         ]
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }

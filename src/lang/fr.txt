@@ -43,7 +43,7 @@ Minutes
 Heures : minutes : secondes
 Texte du bouton
 Discord vous cache vos propres boutons. Vos amis, eux, les voient.
-L'afficher tout seul
+L'afficher seulement
 Avec cette app
 Choisir
 Entre
@@ -92,7 +92,7 @@ Passer à la {0}
 Mise à jour...
 Redémarrage...
 PresenceLoop {0} est disponible
-Cliquez ici pour ouvrir PresenceLoop, puis mettez à jour.
+Cliquez ici pour mettre à jour. Cela prend quelques secondes.
 Ouvrir la page de téléchargement ?
 Une autre app utilise déjà {0}.
 "{0}" n'est pas un raccourci. Essayez Ctrl+Alt+H.
@@ -270,3 +270,13 @@ Un autre programme bloque la connexion. Réessayez dans un instant.
 Votre profil Discord n'a pas de bannière.
 Discord n'a pas répondu comme prévu. Réessayez plus tard, ou collez un lien vers votre bannière.
 C'est fait. Vous pouvez fermer cette page et revenir à PresenceLoop.
+Aucune condition : il peut s'afficher à tout moment.
+En ce moment : non, il attend.
+En ce moment : oui, il peut s'afficher.
+Attend son app, ses heures ou ses jours
+Vos amis voient : {0}
+PresenceLoop {0} est prêt
+Cela prend quelques secondes. Vos statuts restent tels quels.
+Mettre à jour
+Plus tard
+Retirer de la liste

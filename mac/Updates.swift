@@ -9,9 +9,11 @@ final class Updates: ObservableObject {
         case available(version: String, hash: String)
         case failed(String)
     }
-    @Published private(set) var state = State.unknown
+    @Published var state = State.unknown
     private var timer: Timer?
-    private var told = ""
+    /// The user pressed "Later"; opening the window brings the question back.
+    @Published var later = false
+    private var checked = Date.distantPast
 
     #if PL_TEST
     private let releases = ProcessInfo.processInfo.environment["PL_RELEASES"]!
@@ -20,6 +22,17 @@ final class Updates: ObservableObject {
     #endif
     static let page = URL(string: "https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest")!
 
+    /// Title of the page about the update, unless the user said "Later".
+    var asking: String? {
+        if later { return nil }
+        if case .available(let v, _) = state { return t("PresenceLoop {0} is ready", v) }
+        return label
+    }
+    /// The window is being opened.
+    func opened() {
+        later = false
+        if checked != .distantPast, checked.timeIntervalSinceNow < -1800 { schedule(now: true) }
+    }
     /// Text of the update button, or nil when there is nothing to offer.
     var label: String? {
         switch state {
@@ -29,14 +42,18 @@ final class Updates: ObservableObject {
         }
     }
 
-    /// Looks once now (or shortly after launch) and then daily, but only while the setting is on.
+    /// Looks once now (or shortly after launch) and then every six hours, but only while the setting is on.
     func schedule(now: Bool) {
         timer?.invalidate()
         timer = nil
         guard Core.shared.isOn(.updates) else { return }
         if now { check() }
-        let t = Timer(timeInterval: now ? 86_400 : 10, repeats: false) { _ in Updates.shared.schedule(now: true) }
-        t.tolerance = now ? 3600 : 2
+        wait(now ? 6 * 3600 : 3)
+    }
+    private func wait(_ seconds: Double) {
+        timer?.invalidate()
+        let t = Timer(timeInterval: seconds, repeats: false) { _ in Updates.shared.schedule(now: true) }
+        t.tolerance = seconds / 10
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -62,14 +79,16 @@ final class Updates: ObservableObject {
 
     private func check() {
         if state == .downloading { return }
+        checked = Date()
         get("/latest/download/latest-mac.txt") { r in
             switch r {
-            case .failure(let e): self.state = .failed(e.localizedDescription)
+            case .failure(let e):
+                self.state = .failed(e.localizedDescription)
+                self.wait(600) // often there is no network yet right after the computer starts
             case .success(let d):
                 let found = (Core.shared.send("newer", 0, String(decoding: d.prefix(4096), as: UTF8.self)) ?? "").split(separator: " ").map(String.init)
                 self.state = found.count == 2 ? .available(version: found[0], hash: found[1]) : .current
-                if found.count == 2, self.told != found[0] {
-                    self.told = found[0]
+                if found.count == 2 {
                     NSApp.requestUserAttention(.informationalRequest)
                     AppDelegate.shared.updateMenuBarIcon()
                     #if PL_TEST
@@ -83,6 +102,8 @@ final class Updates: ObservableObject {
     func install() {
         guard case .available(let version, let hash) = state else { return }
         state = .downloading
+        later = false
+        Core.shared.open(nil)
         get("/download/v\(version)/PresenceLoop-mac.zip") { r in
             do {
                 try self.replace(with: try r.get(), hash: hash)

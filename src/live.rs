@@ -251,6 +251,10 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
                     None => w.push(trf("{0} should look like 2027-12-31 18:30.", &[tr(label)])),
                 }
             }
+            // The bar needs both ends.
+            if p.has_bar() && v.start.is_none() && v.end.map_or(false, |e| e > c.shown_ms) {
+                v.start = Some(c.shown_ms);
+            }
             if let (Some(a), Some(b)) = (v.start, v.end) {
                 if b <= a {
                     w.push(tr("The end must be after the start.").into());
@@ -259,7 +263,10 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
             }
         }
         6 => match minutes {
-            Some(m) => v.end = Some(c.shown_ms + m),
+            Some(m) => {
+                v.end = Some(c.shown_ms + m);
+                v.start = p.has_bar().then_some(c.shown_ms);
+            }
             None => w.push(tr("Set how many minutes it lasts.").into()),
         },
         7 => match minutes {
@@ -275,6 +282,11 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
             None => w.push(tr("Type a time such as 627:17:36.").into()),
         },
         _ => {}
+    }
+    // A countdown that has run out has nothing left to say.
+    if v.end.map_or(false, |e| e <= c.now_ms) {
+        v.start = None;
+        v.end = None;
     }
     v.warnings = w;
     v
@@ -388,19 +400,22 @@ pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
         .map(|x| if x.ends_with(".exe") { x } else { x + ".exe" })
 }
 
-/// The top-most profile whose rules all match; `running` holds lower-case exe names.
-pub fn rule_match(c: &Config, running: &[String], l: &Local) -> Option<u32> {
-    c.profiles.iter().find(|p| {
-        p.has_rules()
-            && (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
-            && (p.t(F::Hours).is_empty() || hours_match(p.t(F::Hours), l))
-            && (p.t(F::Days).is_empty() || days_match(p.t(F::Days), l))
-    }).map(|p| p.uid)
+/// May this profile show now? `running` holds lower-case exe names. Without rules it always may.
+pub fn may_show(p: &Profile, running: &[String], l: &Local) -> bool {
+    (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
+        && (p.t(F::Hours).is_empty() || hours_match(p.t(F::Hours), l))
+        && (p.t(F::Days).is_empty() || days_match(p.t(F::Days), l))
+}
+/// The top-most profile whose rules put it ahead of the others now. One that takes turns with the rest and
+/// only has hours or days keeps taking turns; an app that is open always comes first.
+pub fn rule_match(c: &Config, waiting: &[u32]) -> Option<u32> {
+    let turns = |p: &Profile| c.on(T::Rotation) && p.rotate && p.t(F::Programs).is_empty();
+    c.profiles.iter().find(|p| p.has_rules() && !waiting.contains(&p.uid) && !turns(p)).map(|p| p.uid)
 }
 
-/// Next profile in the rotation after `cur`.
-pub fn next_in_rotation(c: &Config, cur: u32, shuffle: Option<u64>) -> Option<u32> {
-    let v: Vec<u32> = c.profiles.iter().filter(|p| p.rotate).map(|p| p.uid).collect();
+/// Next profile in the rotation after `cur`, leaving out those that may not show now.
+pub fn next_in_rotation(c: &Config, cur: u32, shuffle: Option<u64>, waiting: &[u32]) -> Option<u32> {
+    let v: Vec<u32> = c.profiles.iter().filter(|p| p.rotate && !waiting.contains(&p.uid)).map(|p| p.uid).collect();
     if v.is_empty() {
         return None;
     }
@@ -507,6 +522,13 @@ mod tests {
         assert_eq!(v.state.encode_utf16().count(), 128);
         assert_eq!(v.buttons[0].0.len(), 30);
         assert_eq!((v.start, v.end), (Some(c.now_ms - 10_000), Some(c.now_ms + 50_000)));
+        // A countdown has only an end, except where Discord draws a bar, and stops when it is over.
+        p.c[2] = 6;
+        p.set(F::Minutes, "9");
+        assert_eq!((build(&p, &c).start, build(&p, &c).end), (None, Some(c.shown_ms + 540_000)));
+        p.c[0] = 2;
+        assert_eq!(build(&p, &c).start, Some(c.shown_ms));
+        assert_eq!(build(&p, &Ctx { now_ms: c.shown_ms + 540_000, ..c.clone() }).end, None);
         p.c[2] = 8;
         p.set(F::Elapsed, "627:17:36");
         assert_eq!(build(&p, &c).start, Some(c.shown_ms - 2_258_256_000));
@@ -525,13 +547,20 @@ mod tests {
         c.profiles[1].set(F::Programs, "Game, other.exe");
         c.profiles[2].set(F::Days, "Sat");
         let run = vec!["game.exe".to_string()];
-        assert_eq!(rule_match(&c, &run, &at(0, 6)), Some(2));
-        assert_eq!(rule_match(&c, &[], &at(0, 6)), Some(3));
-        assert_eq!(rule_match(&c, &[], &at(0, 1)), None);
-        assert_eq!(next_in_rotation(&c, 1, None), Some(2));
-        assert_eq!(next_in_rotation(&c, 4, None), Some(2));
+        let waiting = |c: &Config, run: &[String], l: &Local| c.profiles.iter().filter(|p| !may_show(p, run, l)).map(|p| p.uid).collect::<Vec<_>>();
+        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
+        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), Some(3));
+        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 1))), None);
+        // While switching, a day only decides who takes part; an open app still comes first.
+        c.t[T::Rotation as usize] = true;
+        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
+        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), None);
+        assert_eq!(next_in_rotation(&c, 1, None, &[]), Some(2));
+        assert_eq!(next_in_rotation(&c, 1, None, &[2, 3]), Some(4));
+        assert_eq!(next_in_rotation(&c, 4, None, &[2, 3, 4]), None);
+        assert_eq!(next_in_rotation(&c, 4, None, &[]), Some(2));
         for r in 0..9 {
-            assert_ne!(next_in_rotation(&c, 3, Some(r)), Some(3));
+            assert_ne!(next_in_rotation(&c, 3, Some(r), &[]), Some(3));
         }
     }
     #[test]

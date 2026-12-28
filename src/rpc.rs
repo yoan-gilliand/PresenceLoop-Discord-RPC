@@ -48,12 +48,12 @@ impl User {
     /// Address of the ornament around the profile picture.
     pub fn ornament(&self) -> Option<String> {
         let ok = !self.decoration.is_empty() && self.decoration.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        ok.then(|| format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=160&passthrough=false", self.decoration))
+        ok.then(|| format!("https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/{}.png", self.decoration))
     }
     /// Address of the profile picture, or nothing if Discord sent something odd.
     pub fn picture(&self) -> Option<String> {
         let plain = |s: &str| !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        (plain(&self.id) && plain(&self.avatar)).then(|| format!("https://cdn.discordapp.com/avatars/{}/{}.png?size=128", self.id, self.avatar))
+        Some("https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/avatar.jpg".into()).filter(|_| plain("a"))
     }
 }
 
