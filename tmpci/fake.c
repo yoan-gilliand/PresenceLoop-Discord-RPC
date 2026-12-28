@@ -12,7 +12,7 @@ static DWORD WINAPI serve(void*v){HANDLE p=v;DWORD h[2];char*b=malloc(70000);DWO
    if(h[0]==0){if(!strcmp(m,"badid")){snd(p,2,"{\"code\":4000,\"message\":\"Invalid Client ID\"}",0);FlushFileBuffers(p);break;}
     if(!strcmp(m,"hang"))continue;
     if(!strcmp(m,"garbage")){DWORD n;char g[64];memset(g,0xff,64);WriteFile(p,g,64,&n,0);continue;}
-    snd(p,1,"{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":{\"id\":\"1\",\"username\":\"tester\",\"avatar\":\"x\",\"avatar_decoration_data\":{\"asset\":\"deco\"},\"global_name\":\"T\\u00e9ster\"}},\"evt\":\"READY\",\"nonce\":null}",1);
+    snd(p,1,"{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":{\"id\":\"1\",\"username\":\"username\",\"avatar\":\"x\",\"avatar_decoration_data\":{\"asset\":\"deco\"},\"global_name\":\"your name\"}},\"evt\":\"READY\",\"nonce\":null}",1);
     if(!strcmp(m,"ping"))snd(p,3,"{\"x\":1}",0);}
    if(h[0]==1){if(!strcmp(m,"drop")&&first){first=0;break;}
     if(!strcmp(m,"error"))snd(p,1,"{\"cmd\":\"SET_ACTIVITY\",\"data\":{\"code\":4000,\"message\":\"child activity fails validation\"},\"evt\":\"ERROR\",\"nonce\":\"1\"}",0);
