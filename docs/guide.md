@@ -31,7 +31,7 @@ The keyboard column is for Windows.
 
 **Auto-switch** shows the ticked ones in turn. Use − and +, or click the time and type `45`, `1m30` or `2h` (5 seconds at least). It waits while you are changing the status that is showing.
 
-In **More options**, **Only show it** ties a status to an app, hours or days. Outside of them it stays hidden, and Auto-switch skips it. When its moment comes it shows by itself: a status tied to an app always comes first, and one tied to hours or days keeps taking turns if it is ticked for Auto-switch. If several match, the highest in the list wins. **Show** overrules this until the situation changes.
+In **More options**, **Only show it** ties a status to an app, hours or days. Tick only the days you want; none ticked means any day, and a night such as 22:00-02:00 belongs to the day on which it begins. Outside of them it stays hidden, and Auto-switch skips it. When its moment comes it shows by itself: a status tied to an app always comes first, and one tied to hours or days keeps taking turns if it is ticked for Auto-switch. If several match, the highest in the list wins. **Show** overrules this until the situation changes.
 
 ## What Discord shows
 

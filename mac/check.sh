@@ -41,7 +41,7 @@ details=Lo-fi mix
 rotate=1
 [profile]
 title=Evening
-hours=00:00-00:00
+programs=Not A Real App
 INI
 python3 mac/fake_discord.py "$TMPDIR/discord-ipc-0" > "$work/log" &
 sleep 1

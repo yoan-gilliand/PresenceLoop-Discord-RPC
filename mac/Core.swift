@@ -42,7 +42,7 @@ struct Snapshot: Decodable {
     let status, every, app, appName, user, username, avatar, ornament, mayShow, memberText: String
     let fields, globals, problems, images, displays: [String]
     let choices, settings, lines, timers: [Int]
-    let switches: [Bool]
+    let switches, days: [Bool]
     let turn: Double
     let rows: [Row]
     let view: Card

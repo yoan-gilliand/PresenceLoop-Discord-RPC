@@ -286,7 +286,12 @@ struct PaperField: View {
             .background(.white, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focus ? Paper.ink : Color(rgb: 0x8A8A8A), lineWidth: focus ? 1.6 : 1))
             .onSubmit { core.apply() }
+            .onChange(of: focus) { if $0 && [.largeKey, .smallKey, .largeUrl, .smallUrl, .detailsUrl, .stateUrl, .b1Url, .b2Url, .appId].contains(field) { selectAllSoon() } }
     }
+}
+/// A link is replaced as a whole. Waits for the click that brought the focus, which still moves the cursor.
+func selectAllSoon() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
 }
 
 // MARK: The profile
@@ -604,11 +609,13 @@ struct ChoiceButton: View {
 struct BannerBubble: View {
     @ObservedObject var core = Core.shared
     @State private var link = ""
+    @FocusState private var focus: Bool
     var body: some View {
         Button(t("Use my Discord banner")) { core.login() }.buttonStyle(Soft(fill: Paper.ink, ink: Paper.back, wide: true))
         note(t("Discord opens in your browser and asks for your permission. PresenceLoop only keeps the banner."))
         TextField(t("Or paste an image link"), text: $link)
-            .textFieldStyle(.plain).padding(.horizontal, 11).frame(height: 34).background(.white, in: RoundedRectangle(cornerRadius: 8))
+            .textFieldStyle(.plain).focused($focus).onChange(of: focus) { if $0 { selectAllSoon() } }
+            .padding(.horizontal, 11).frame(height: 34).background(.white, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(rgb: 0x8A8A8A)))
             .onAppear { link = core.s.globals[Global.banner.rawValue] }
             .onChange(of: core.s.globals[Global.banner.rawValue]) { link = $0 }
@@ -766,7 +773,7 @@ struct DateRow: View {
     let field: Field
     var body: some View {
         HStack {
-            Toggle(label, isOn: Binding(get: { !core.field(field).isEmpty }, set: { core.set(field, $0 ? Stamp.date.string(from: Date()) : ""); core.apply() })).toggleStyle(.checkbox)
+            Toggle(label, isOn: Binding(get: { !core.field(field).isEmpty }, set: { core.set(field, $0 ? Stamp.date.string(from: Date() + (field == .end ? 3600 : 0)) : ""); core.apply() })).toggleStyle(.checkbox)
             Spacer()
             if !core.field(field).isEmpty {
                 DatePicker("", selection: Binding(get: { Stamp.date.date(from: core.field(field)) ?? Date() }, set: { core.set(field, Stamp.date.string(from: $0)) }), displayedComponents: [.date, .hourAndMinute])
@@ -792,29 +799,6 @@ struct MoreBubble: View {
     @ObservedObject var core = Core.shared
     let week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-    /// Which days the rule covers; the core understands "Mon, Tue" and "Mon-Fri".
-    var days: Set<Int> {
-        let text = core.field(.days)
-        if text.trimmingCharacters(in: .whitespaces).isEmpty { return Set(0..<7) }
-        let find = { (s: Substring) in week.firstIndex(of: String(s.trimmingCharacters(in: .whitespaces).prefix(3)).capitalized) }
-        var out = Set<Int>()
-        for part in text.split(separator: ",") {
-            let ends = part.split(separator: "-").compactMap(find)
-            guard let a = ends.first, let b = ends.last else { continue }
-            var i = a
-            while true {
-                out.insert(i)
-                if i == b { break }
-                i = (i + 1) % 7
-            }
-        }
-        return out
-    }
-    func flip(_ d: Int) {
-        let on = days.symmetricDifference([d])
-        core.set(.days, on.count == 7 ? "" : on.sorted().map { week[$0] }.joined(separator: ", "))
-        core.apply()
-    }
     var programs: [String] { core.field(.programs).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
     func flip(app name: String) {
         core.set(.programs, (programs.contains(name) ? programs.filter { $0 != name } : programs + [name]).joined(separator: ", "))
@@ -857,8 +841,8 @@ struct MoreBubble: View {
         }
         HStack(spacing: 4) {
             ForEach(0..<7, id: \.self) { d in
-                let on = days.contains(d)
-                Button { flip(d) } label: {
+                let on = core.s.days[d]
+                Button { core.send("day", d); core.apply() } label: {
                     Text(t(week[d]).prefix(1).uppercased()).frame(width: 34, height: 34)
                         .foregroundStyle(on ? Paper.back : Paper.ink).background(on ? Paper.ink : Paper.box, in: Circle()).contentShape(Circle())
                 }

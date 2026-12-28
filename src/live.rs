@@ -374,14 +374,21 @@ fn hm(s: &str) -> Option<u32> {
     let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
     (h <= 24 && m < 60 && h * 60 + m <= 1440).then_some(h * 60 + m)
 }
-/// "09:00-17:00, 20:00-02:00"; ranges may cross midnight.
-pub fn hours_match(s: &str, l: &Local) -> bool {
+/// Hours such as "09:00-17:00, 20:00-02:00" on days such as "Mon-Fri" or "Sat, Sun"; blank means any.
+/// The part of a night after midnight belongs to the day on which it began. Equal ends mean the whole day.
+pub fn moment_match(hours: &str, days: &str, l: &Local) -> bool {
+    let set = if days.trim().is_empty() { [true; 7] } else { day_set(days) };
+    let today = (l.wd as usize + 6) % 7;
+    let (today, yesterday) = (set[today], set[(today + 6) % 7]);
+    if hours.trim().is_empty() {
+        return today;
+    }
     let now = l.h * 60 + l.mi;
-    s.split(',').any(|r| {
+    hours.split(',').any(|r| {
         let Some((a, b)) = r.split_once('-') else { return false };
         match (hm(a), hm(b)) {
-            (Some(a), Some(b)) if a <= b => a <= now && now < b,
-            (Some(a), Some(b)) => now >= a || now < b,
+            (Some(a), Some(b)) if a < b => today && a <= now && now < b,
+            (Some(a), Some(b)) => today && now >= a || yesterday && now < b,
             _ => false,
         }
     })
@@ -390,15 +397,24 @@ fn wd(s: &str) -> Option<u32> {
     let s: String = s.trim().to_lowercase().chars().take(3).collect();
     (s.len() == 3).then(|| WEEKDAYS.iter().position(|w| w.to_lowercase().starts_with(&s)).map(|n| n as u32)).flatten()
 }
-/// "Mon-Fri" or "Sat, Sun".
-pub fn days_match(s: &str, l: &Local) -> bool {
-    s.split(',').any(|r| match r.split_once('-') {
-        Some((a, b)) => match (wd(a), wd(b)) {
-            (Some(a), Some(b)) => (l.wd + 7 - a) % 7 <= (b + 7 - a) % 7,
-            _ => false,
-        },
-        None => wd(r) == Some(l.wd),
+/// The days named in "Mon-Fri" or "Sat, Sun", from Monday to Sunday.
+pub fn day_set(s: &str) -> [bool; 7] {
+    std::array::from_fn(|i| {
+        let d = (i as u32 + 1) % 7;
+        s.split(',').any(|r| match r.split_once('-') {
+            Some((a, b)) => matches!((wd(a), wd(b)), (Some(a), Some(b)) if (d + 7 - a) % 7 <= (b + 7 - a) % 7),
+            None => wd(r) == Some(d),
+        })
     })
+}
+/// Adds or takes away one day (0 is Monday). None left means any day.
+pub fn flip_day(s: &str, day: usize) -> String {
+    let mut set = day_set(s);
+    if let Some(d) = set.get_mut(day) {
+        *d = !*d;
+    }
+    let names: Vec<&str> = (0..7).filter(|&i| set[i]).map(|i| &WEEKDAYS[(i + 1) % 7][..3]).collect();
+    names.join(", ")
 }
 pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty())
@@ -408,8 +424,7 @@ pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
 /// May this profile show now? `running` holds lower-case exe names. Without rules it always may.
 pub fn may_show(p: &Profile, running: &[String], l: &Local) -> bool {
     (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
-        && (p.t(F::Hours).is_empty() || hours_match(p.t(F::Hours), l))
-        && (p.t(F::Days).is_empty() || days_match(p.t(F::Days), l))
+        && moment_match(p.t(F::Hours), p.t(F::Days), l)
 }
 /// The top-most profile whose rules put it ahead of the others now. One that takes turns with the rest and
 /// only has hours or days keeps taking turns; an app that is open always comes first.
@@ -547,10 +562,31 @@ mod tests {
     #[test]
     fn rules() {
         let at = |h, wd| Local { h, wd, ..Default::default() };
-        assert!(hours_match("9:00-17:00", &at(9, 0)) && !hours_match("9-17", &at(17, 0)));
-        assert!(hours_match("22:00-02:00", &at(1, 0)) && !hours_match("22:00-02:00", &at(12, 0)) && !hours_match("x", &at(1, 0)));
-        assert!(days_match("Mon-Fri", &at(0, 3)) && !days_match("Mon-Fri", &at(0, 6)));
-        assert!(days_match("Fri-Mon", &at(0, 0)) && days_match("sat, sunday", &at(0, 0)) && !days_match("", &at(0, 0)));
+        let hours = |s: &str, h: u32| moment_match(s, "", &at(h, 0));
+        assert!(hours("9:00-17:00", 9) && !hours("9-17", 17) && !hours("9-17", 8) && hours("8-9, 17-18", 17));
+        assert!(hours("22:00-02:00", 1) && hours("22:00-02:00", 22) && !hours("22:00-02:00", 2) && !hours("22:00-02:00", 12));
+        assert!(hours("09:00-09:00", 3) && hours("0-24", 23) && !hours("x", 1));
+        // Saturday night lasts into Sunday, and Sunday's own small hours aren't part of it.
+        let night = |h, wd| moment_match("22:00-02:00", "Sat", &at(h, wd));
+        assert!(night(23, 6) && night(1, 0) && !night(1, 6) && !night(23, 0));
+        // Each day, alone, matches itself only; 0 is Monday here and Sunday in `Local`.
+        for d in 0..7 {
+            let s = flip_day("", d);
+            for wd in 0..7 {
+                assert_eq!(moment_match("", &s, &at(12, wd)), (wd as usize + 6) % 7 == d, "{s} {wd}");
+            }
+            assert_eq!(flip_day(&s, d), "");
+        }
+        assert_eq!(flip_day("Mon-Fri", 2), "Mon, Tue, Thu, Fri");
+        assert_eq!(flip_day("Sat, sunday", 0), "Mon, Sat, Sun");
+        assert_eq!(day_set("Fri-Mon"), [true, false, false, false, true, true, true]);
+        assert_eq!((day_set(""), day_set("x, Mon-x")), ([false; 7], [false; 7]));
+        let mut all = Profile::default();
+        for d in 0..7 {
+            let s = flip_day(all.t(F::Days), d);
+            all.set(F::Days, &s);
+            assert_eq!(all.has_rules(), d < 6);
+        }
         let mut c = Config::default();
         c.profiles = (1..=4).map(|uid| Profile { uid, rotate: uid > 1, ..Default::default() }).collect();
         c.profiles[1].set(F::Programs, "Game, other.exe");
