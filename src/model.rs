@@ -27,7 +27,7 @@ pub const TYPE_CODES: [u8; 4] = [0, 2, 3, 5];
 pub const DISPLAYS: [&str; 3] = ["Activity name", "First line", "Second line"];
 pub const DISPLAY_CODES: [u8; 3] = [0, 2, 1];
 pub const TIMES: [&str; 9] = [
-    "No timer", "Since Discord opened", "Since PresenceLoop opened", "Since now", "My local time", "Since a date", "Countdown",
+    "Stuck at 0:00", "Since Discord opened", "Since PresenceLoop opened", "Since now", "My local time", "Since a date", "Countdown",
     "Progress bar", "Any number I want",
 ];
 /// The order in which the timers are offered.
@@ -53,9 +53,10 @@ impl Profile {
         order.iter().map(|&f| self.t(f)).find(|t| !t.is_empty()).unwrap_or(tr("Empty status"))
     }
     /// The three lines people see on the card. Discord lays "Playing" out differently from the rest.
-    /// Only "Listening" has room for the picture's text; elsewhere it appears when pointing at the picture.
+    /// "Listening" and "Competing" show the picture's text as a line, even without a picture; elsewhere it
+    /// appears when pointing at the picture. Seen in the real client in December 2026, like all rules here.
     pub fn lines(&self) -> &'static [F] {
-        match self.c[0] { 0 => &[F::Name, F::Details, F::State], 1 => &[F::Details, F::State, F::LargeText], _ => &[F::Details, F::State] }
+        match self.c[0] { 0 => &[F::Name, F::Details, F::State], 2 => &[F::Details, F::State], _ => &[F::Details, F::State, F::LargeText] }
     }
     /// What the user would call the line that holds `f`.
     pub fn line_name(&self, f: F) -> &'static str {
@@ -69,10 +70,10 @@ impl Profile {
     pub fn has_bar(&self) -> bool {
         matches!(self.c[0], 1 | 2)
     }
-    /// Timers to offer. Discord knows three: counting up from a start, counting down to an end, and for
-    /// "Listening" and "Watching" a bar between the two. A choice made earlier stays in the list.
+    /// Timers to offer. Counting up works everywhere. "Listening" ignores an end without a start, so it has no
+    /// countdown. Without a bar, start and end together are just a countdown. A choice made earlier stays listed.
     pub fn timers(&self) -> Vec<usize> {
-        let fits = |t: usize| match t { 6 => !self.has_bar(), 7 => self.has_bar(), 1 | 4 => false, _ => true };
+        let fits = |t: usize| match t { 6 => self.c[0] != 1, 7 => self.has_bar(), _ => true };
         TIME_ORDER.iter().copied().filter(|t| fits(*t) || self.c[2] == *t).collect()
     }
     pub fn has_rules(&self) -> bool {
@@ -429,11 +430,14 @@ mod tests {
     fn lines_follow_the_type() {
         let mut p = Profile::default();
         assert_eq!((p.lines().len(), p.line_name(F::Details), p.display_names()), (3, "Second line", ["First line", "Second line", "Third line"]));
-        assert_eq!(p.timers(), [3, 5, 8, 6, 2, 0]);
+        assert_eq!(p.timers(), [3, 5, 8, 6, 4, 1, 2, 0]);
         p.c[0] = 1;
-        assert_eq!((p.lines()[2], p.line_name(F::State), p.timers()), (F::LargeText, "Second line", vec![3, 5, 8, 7, 2, 0]));
+        assert_eq!((p.lines()[2], p.line_name(F::State), p.timers()), (F::LargeText, "Second line", vec![3, 5, 8, 7, 4, 1, 2, 0]));
         p.c[0] = 2;
         assert_eq!((p.lines(), p.display_names()[0]), (&[F::Details, F::State][..], "Activity name"));
+        assert_eq!(p.timers(), [3, 5, 8, 6, 7, 4, 1, 2, 0]);
+        p.c[0] = 3;
+        assert_eq!((p.lines()[2], p.has_bar()), (F::LargeText, false));
     }
     #[test]
     fn pictures_can_be_forgotten() {

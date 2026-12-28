@@ -43,6 +43,8 @@ pub struct St {
     pub next_uid: u32,
     /// While the user is changing the status that is showing, the rotation waits.
     pub hold: bool,
+    /// Names of Discord applications, once the interface has looked them up.
+    pub names: Vec<(String, String)>,
 }
 
 /// The Discord application used when a profile doesn't name its own. An application ID is public,
@@ -290,7 +292,7 @@ impl St {
             base: base.uid, rule: None, overruled: None, waiting: Vec::new(), forced: None, rot: base.uid, rot_next: 0, active: None, away: false,
             shown_ms: now, started_ms: now, connected_ms: now, sessions: 0, status: Status::Off, note: None,
             cpu_prev: sys::cpu_times(), cpu_at: now, cpu: 0, next_uid: cfg.profiles.len() as u32 + 1,
-            hold: false, cfg,
+            hold: false, names: Vec::new(), cfg,
         };
         if s.cfg.profiles[s.cfg.base].rotate {
             s.rot_next = now + s.rotate_ms();
@@ -451,11 +453,12 @@ impl St {
     pub fn member_text(&self, v: &live::View) -> String {
         let line = [&v.name, &v.details, &v.state][v.display.min(2)];
         let line = if !line.is_empty() { line } else if !v.name.is_empty() { &v.name } else { self.app_name() };
-        trf("Friends see: {0}", &[&format!("{} {line}", tr(TYPES[v.kind.min(3)]))])
+        trf("Without a custom status: {0}", &[&format!("{} {line}", tr(TYPES[v.kind.min(3)]))])
     }
     /// What Discord shows when the name is left blank: the application's own name.
-    pub fn app_name(&self) -> &'static str {
-        if St::app_id(&self.draft) == BUILT_IN_APP { "PresenceLoop" } else { "..." }
+    pub fn app_name(&self) -> &str {
+        let id = St::app_id(&self.draft);
+        if id == BUILT_IN_APP { "PresenceLoop" } else { self.names.iter().find(|n| n.0 == id).map_or("...", |n| &n.1) }
     }
 }
 

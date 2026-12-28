@@ -153,6 +153,8 @@ pub struct View {
     pub warnings: Vec<String>,
 }
 
+/// The year 2100, in milliseconds.
+const NEVER: i64 = 4_102_444_800_000;
 pub fn build(p: &Profile, c: &Ctx) -> View {
     let mut w: Vec<String> = Vec::new();
     let mut v = View { kind: p.c[0], display: p.c[1], ..Default::default() };
@@ -172,7 +174,7 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
     v.name = text(F::Name, p.line_name(F::Name), 128, &mut w);
     v.details = text(F::Details, p.line_name(F::Details), 128, &mut w);
     v.state = text(F::State, p.line_name(F::State), 128, &mut w);
-    v.large[1] = text(F::LargeText, if p.c[0] == 1 { "Third line" } else { "Picture text" }, 128, &mut w);
+    v.large[1] = text(F::LargeText, if p.lines().contains(&F::LargeText) { "Third line" } else { "Picture text" }, 128, &mut w);
     v.small[1] = text(F::SmallText, "Small picture text", 128, &mut w);
     let url = |f: F, label: &str, max: usize, w: &mut Vec<String>| {
         let s = expand(p.t(f), c);
@@ -204,9 +206,6 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         }
         if slot == 0 { v.large[0] = key } else { v.small[0] = key }
     }
-    if v.large[0].is_empty() && !v.small[0].is_empty() {
-        w.push(tr("The small picture only shows together with a big one.").into());
-    }
     for (t, u, n) in [(F::B1Text, F::B1Url, 1), (F::B2Text, F::B2Url, 2)] {
         let label = expand(p.t(t), c);
         let label = label.trim();
@@ -225,6 +224,8 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
     }
     let num = |f: F| expand(p.t(f), c).trim().trim_end_matches('%').parse::<u32>().ok().filter(|n| *n > 0 && *n <= 1_000_000);
     match (num(F::PartySize), num(F::PartyMax)) {
+        // Discord shows the group for "Playing" only.
+        _ if p.c[0] != 0 => {}
         (Some(a), Some(b)) => {
             v.party = Some((a, b.max(a)));
             if v.state.is_empty() {
@@ -251,8 +252,8 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
                     None => w.push(trf("{0} should look like 2027-12-31 18:30.", &[tr(label)])),
                 }
             }
-            // The bar needs both ends.
-            if p.has_bar() && v.start.is_none() && v.end.map_or(false, |e| e > c.shown_ms) {
+            // "Listening" ignores an end that comes alone.
+            if p.c[0] == 1 && v.start.is_none() && v.end.map_or(false, |e| e > c.shown_ms) {
                 v.start = Some(c.shown_ms);
             }
             if let (Some(a), Some(b)) = (v.start, v.end) {
@@ -265,7 +266,7 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         6 => match minutes {
             Some(m) => {
                 v.end = Some(c.shown_ms + m);
-                v.start = p.has_bar().then_some(c.shown_ms);
+                v.start = (p.c[0] == 1).then_some(c.shown_ms);
             }
             None => w.push(tr("Set how many minutes it lasts.").into()),
         },
@@ -283,9 +284,10 @@ pub fn build(p: &Profile, c: &Ctx) -> View {
         },
         _ => {}
     }
-    // A countdown that has run out has nothing left to say.
-    if v.end.map_or(false, |e| e <= c.now_ms) {
-        v.start = None;
+    // Discord always shows a timer: without one it counts from the latest change. A start that is still far
+    // away stays at 0:00, which is also where a countdown ends.
+    if v.end.map_or(v.start.is_none(), |e| e <= c.now_ms) {
+        v.start = Some(NEVER);
         v.end = None;
     }
     v.warnings = w;
@@ -329,9 +331,12 @@ impl View {
         if !self.state.is_empty() { put(&mut o, "state_url", &self.state_url); }
         let mut a = String::from("{");
         for (img, n) in [(&self.large, "large"), (&self.small, "small")] {
-            if !img[0].is_empty() {
+            // The big picture's text can be a line of its own, with or without the picture.
+            if !img[0].is_empty() || n == "large" {
                 put(&mut a, &format!("{n}_image"), &img[0]);
                 put(&mut a, &format!("{n}_text"), &img[1]);
+            }
+            if !img[0].is_empty() {
                 put(&mut a, &format!("{n}_url"), &img[2]);
             }
         }
@@ -505,7 +510,9 @@ mod tests {
         assert_eq!(j.text("state"), Some("ok \\ 14:05"));
         assert_eq!(j.text("name"), Some("My \"app\""));
         assert!(j.get("details").is_none());
-        assert!(v.json().contains("\"size\":[5,5]"));
+        assert!(!v.json().contains("party"));
+        p.c[0] = 0;
+        assert!(build(&p, &ctx()).json().contains("\"size\":[5,5]"));
         assert!(v.json().contains("https://example.com/a"));
         assert!(json::parse(build(&Profile::default(), &ctx()).json().as_bytes()).is_some());
     }
@@ -526,9 +533,11 @@ mod tests {
         p.c[2] = 6;
         p.set(F::Minutes, "9");
         assert_eq!((build(&p, &c).start, build(&p, &c).end), (None, Some(c.shown_ms + 540_000)));
-        p.c[0] = 2;
+        p.c[0] = 1;
         assert_eq!(build(&p, &c).start, Some(c.shown_ms));
-        assert_eq!(build(&p, &Ctx { now_ms: c.shown_ms + 540_000, ..c.clone() }).end, None);
+        p.set(F::LargeText, "third");
+        assert!(build(&p, &c).json().contains(r#""assets":{"large_text":"third"}"#));
+        assert_eq!(build(&p, &Ctx { now_ms: c.shown_ms + 540_000, ..c.clone() }).start, Some(NEVER));
         p.c[2] = 8;
         p.set(F::Elapsed, "627:17:36");
         assert_eq!(build(&p, &c).start, Some(c.shown_ms - 2_258_256_000));

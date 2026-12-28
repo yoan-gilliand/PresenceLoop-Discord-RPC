@@ -6,7 +6,6 @@ Guten Abend
 {0}: kein gültiger Weblink.
 Links aus einem Discord-Chat funktionieren nach einem Tag nicht mehr. Nimm ein Bild, das woanders liegt.
 "{0}" ist kein Link. Bildnamen funktionieren nur mit deiner eigenen Discord-App-ID.
-Das kleine Bild erscheint nur zusammen mit einem großen.
 Eine Schaltfläche braucht Text und Link.
 Der Text der Schaltfläche ist zu lang und wird gekürzt.
 Die Gruppengröße braucht zwei Zahlen über 0.
@@ -75,7 +74,6 @@ Klicke auf deine Karte, um etwas zu ändern.
 Deine Freunde sehen es sofort.
 Dein Profil
 Öffne Discord, um es hier zu sehen
-noch {0}
 + Timer
 ({0} von {1})
 je {0}
@@ -212,7 +210,7 @@ Spielt
 Hört
 Schaut
 Tritt an bei
-Kein Timer
+Bleibt bei 0:00
 Seit Discord offen ist
 Seit PresenceLoop offen ist
 Ab jetzt
@@ -274,7 +272,7 @@ Keine Bedingung: Er kann jederzeit erscheinen.
 Gerade: nein, er wartet.
 Gerade: ja, er kann erscheinen.
 Wartet auf seine App, Uhrzeit oder Tage
-Freunde sehen: {0}
+Ohne eigenen Status: {0}
 PresenceLoop {0} ist bereit
 Es dauert ein paar Sekunden. Deine Status bleiben, wie sie sind.
 Jetzt aktualisieren

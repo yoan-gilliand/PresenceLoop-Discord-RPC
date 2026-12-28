@@ -6,7 +6,6 @@ Boa noite
 {0}: não é um link válido.
 Links copiados de uma conversa do Discord param de funcionar depois de um dia. Use uma imagem hospedada em outro lugar.
 "{0}" não é um link. Nomes de imagem só funcionam com o seu próprio ID de aplicativo do Discord.
-A imagem pequena só aparece junto com uma grande.
 Um botão precisa de um texto e de um link.
 O texto do botão é longo demais e será cortado.
 O tamanho do grupo precisa de dois números acima de 0.
@@ -75,7 +74,6 @@ Clique no seu cartão para mudar o que quiser.
 Seus amigos veem na hora.
 Seu perfil
 Abra o Discord para vê-lo aqui
-faltam {0}
 + cronômetro
 ({0} de {1})
 {0} cada
@@ -212,7 +210,7 @@ Jogando
 Ouvindo
 Assistindo
 Competindo em
-Sem cronômetro
+Parado em 0:00
 Desde que o Discord abriu
 Desde que o PresenceLoop abriu
 A partir de agora
@@ -274,7 +272,7 @@ Sem condições: pode aparecer a qualquer momento.
 Neste momento: não, está à espera.
 Neste momento: sim, pode aparecer.
 À espera do aplicativo, das horas ou dos dias
-Seus amigos veem: {0}
+Sem status personalizado: {0}
 PresenceLoop {0} está pronto
 Leva alguns segundos. Seus status ficam como estão.
 Atualizar agora

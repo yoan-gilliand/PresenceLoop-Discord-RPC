@@ -8,6 +8,9 @@ final class Pictures: ObservableObject {
     /// Pictures uploaded to a Discord application: name and number.
     @Published private var lists: [String: [Asset]] = [:]
     struct Asset: Decodable { let id, name: String }
+    /// Icons of Discord applications, shown when a status has no picture. Empty until they have arrived.
+    @Published private var icons: [String: String] = [:]
+    struct App: Decodable { let name: String; let icon: String? }
 
     private let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -53,6 +56,24 @@ final class Pictures: ObservableObject {
             }
         }
         return []
+    }
+    /// Address of the application's icon. Also tells the core the application's name.
+    func icon(_ app: String) -> String {
+        guard Core.shared.isOn(.pictures), !app.isEmpty else { return "" }
+        if let i = icons[app] { return i }
+        DispatchQueue.main.async {
+            guard self.icons[app] == nil, let url = URL(string: "https://discord.com/api/v9/applications/\(app)/rpc") else { return }
+            self.icons[app] = ""
+            self.load(url, 1 << 20) { data in
+                guard let a = data.flatMap({ try? JSONDecoder().decode(App.self, from: $0) }) else { return }
+                Core.shared.send("appname", 0, app + "\n" + a.name.prefix(128))
+                Core.shared.refresh()
+                if let i = a.icon, i.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) {
+                    self.icons[app] = "https://cdn.discordapp.com/app-icons/\(app)/\(i).png?size=256"
+                }
+            }
+        }
+        return ""
     }
     /// Tries again what didn't load, when the window is opened.
     func retry() {

@@ -6,7 +6,6 @@ Buonasera
 {0}: non è un link web valido.
 I link copiati da una chat di Discord smettono di funzionare dopo un giorno. Usa un'immagine ospitata altrove.
 "{0}" non è un link. I nomi delle immagini funzionano solo con il tuo ID app di Discord.
-L'immagine piccola compare solo insieme a una grande.
 Un pulsante ha bisogno di un testo e di un link.
 Il testo del pulsante è troppo lungo e viene tagliato.
 La dimensione del gruppo richiede due numeri maggiori di 0.
@@ -75,7 +74,6 @@ Clicca sulla tua scheda per cambiare quello che vuoi.
 I tuoi amici lo vedono subito.
 Il tuo profilo
 Apri Discord per vederlo qui
-ancora {0}
 + timer
 ({0} di {1})
 {0} l'uno
@@ -212,7 +210,7 @@ Gioca a
 Ascolta
 Guarda
 Gareggia in
-Nessun timer
+Fermo a 0:00
 Da quando è aperto Discord
 Da quando è aperto PresenceLoop
 Da adesso
@@ -274,7 +272,7 @@ Nessuna condizione: può apparire in qualsiasi momento.
 In questo momento: no, è in attesa.
 In questo momento: sì, può apparire.
 In attesa della sua app, dei suoi orari o giorni
-Gli amici vedono: {0}
+Senza stato personalizzato: {0}
 PresenceLoop {0} è pronto
 Bastano pochi secondi. I tuoi stati restano come sono.
 Aggiorna ora

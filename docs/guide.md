@@ -33,6 +33,23 @@ The keyboard column is for Windows.
 
 In **More options**, **Only show it** ties a status to an app, hours or days. Outside of them it stays hidden, and Auto-switch skips it. When its moment comes it shows by itself: a status tied to an app always comes first, and one tied to hours or days keeps taking turns if it is ticked for Auto-switch. If several match, the highest in the list wins. **Show** overrules this until the situation changes.
 
+## What Discord shows
+
+Checked in the Discord app on a Mac in December 2026:
+
+| | Playing | Listening | Watching | Competing |
+|---|---|---|---|---|
+| Lines under the title | 3 | 3 | 2 | 3 |
+| Timer counting up | yes | yes | yes | yes |
+| Countdown | yes | no | yes | yes |
+| Progress bar | no | yes | yes | no |
+| Group size | yes | no | no | no |
+
+- Discord always shows a timer. **Stuck at 0:00** is the closest to none.
+- Without a picture, it shows your Discord app's icon.
+- In the member list, your custom status takes the place of the text under your name.
+- Discord refuses the other types, such as Streaming.
+
 ## Live text
 
 Use **Insert live text**, or type: `{time}` `{time12}` `{date}` `{weekday}` `{day}` `{month}` `{year}` `{greeting}` `{cpu}` `{ram}` `{battery}` `{uptime}` `{shown}` `{countdown:2027-12-25}` `{days:2027-12-25}` `{since:2020-01-01}` `{random:one|two|three}`

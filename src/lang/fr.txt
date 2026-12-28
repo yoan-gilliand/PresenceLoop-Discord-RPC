@@ -6,7 +6,6 @@ Bonsoir
 {0} : ce n'est pas un lien web valide.
 Les liens copiés depuis une conversation Discord ne marchent plus après un jour. Utilisez une image hébergée ailleurs.
 "{0}" n'est pas un lien. Les noms d'image ne marchent qu'avec votre propre identifiant d'application Discord.
-La petite image ne s'affiche qu'avec une grande.
 Un bouton a besoin d'un texte et d'un lien.
 Le texte du bouton est trop long et sera coupé.
 La taille du groupe demande deux nombres au-dessus de 0.
@@ -75,7 +74,6 @@ Cliquez sur votre carte pour changer ce que vous voulez.
 Vos amis le voient tout de suite.
 Votre profil
 Ouvrez Discord pour le voir ici
-reste {0}
 + minuteur
 ({0} sur {1})
 {0} chacun
@@ -212,7 +210,7 @@ Joue à
 Écoute
 Regarde
 Participe à
-Aucun minuteur
+Bloqué à 0:00
 Depuis l'ouverture de Discord
 Depuis l'ouverture de PresenceLoop
 Depuis maintenant
@@ -274,7 +272,7 @@ Aucune condition : il peut s'afficher à tout moment.
 En ce moment : non, il attend.
 En ce moment : oui, il peut s'afficher.
 Attend son app, ses heures ou ses jours
-Vos amis voient : {0}
+Sans statut personnalisé : {0}
 PresenceLoop {0} est prêt
 Cela prend quelques secondes. Vos statuts restent tels quels.
 Mettre à jour
