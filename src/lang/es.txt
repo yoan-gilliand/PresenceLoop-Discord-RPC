@@ -87,8 +87,6 @@ Haz clic aquí para actualizar. Tarda unos segundos.
 ¿Abrir la página de descarga?
 Otra app ya usa {0}.
 "{0}" no es un atajo. Prueba Ctrl+Alt+H.
-Ocultar mi estado
-Mostrar mi estado
 Siguiente estado
 Abrir PresenceLoop
 Salir
@@ -104,7 +102,6 @@ Mostrar el estado al momento
 Seguir al cerrar
 Buscar actualizaciones
 Atajos
-Ocultar o mostrar mi estado
 Copia de seguridad
 Importar estados
 Carpeta de ajustes
@@ -278,6 +275,5 @@ Mostrar solo este
 Actividad
 Cuándo aparece
 Más
-Añadir
 Haz clic en tu tarjeta para escribir.
-Atrás
+Pausar o reanudar

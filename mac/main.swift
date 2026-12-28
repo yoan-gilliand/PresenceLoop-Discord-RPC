@@ -97,10 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for (i, r) in core.s.rows.prefix(40).enumerated() {
             let m = add(menu, r.title, #selector(showProfile(_:)))
             m.tag = i
-            m.state = r.showing ? .on : .off
+            m.state = r.on ? .on : .off
         }
         menu.addItem(.separator())
-        add(menu, core.s.on ? t("Hide my status") : t("Show my status"), #selector(toggleStatus))
+        add(menu, core.s.on ? t("Pause") : t("Resume"), #selector(toggleStatus))
         add(menu, t("Next status"), #selector(nextProfile))
         add(menu, t("Open PresenceLoop"), #selector(showWindow))
         if let l = Updates.shared.label { add(menu, l, #selector(update)) }
@@ -113,13 +113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         i.target = self
         return i
     }
-    @objc private func showProfile(_ m: NSMenuItem) { core.act("show", m.tag) }
+    @objc private func showProfile(_ m: NSMenuItem) { core.act("flip", m.tag) }
     @objc private func toggleStatus() { core.act("on", core.s.on ? 0 : 1) }
     @objc private func nextProfile() { core.act("next") }
     @objc private func update() { Updates.shared.install() }
     @objc private func newProfile() { showWindow(); core.newStatus() }
     @objc private func importProfile() { core.importDialog() }
-    @objc private func saveAndShow() { core.act("saveshow") }
+    @objc private func showOnly() { core.act("only", core.s.selected) }
     @objc private func duplicate() { core.act("duplicate") }
     @objc private func openSettings() { core.open(nil); core.settings = true; showWindow() }
     @objc private func openFolder() { core.send("save"); NSWorkspace.shared.open(core.settingsFolder) }
@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         add(profile, t("New status"), #selector(newProfile), "n")
         add(profile, t("Import statuses"), #selector(importProfile), "o")
         add(profile, t("Duplicate"), #selector(duplicate), "d")
-        add(profile, t("Show now"), #selector(saveAndShow), "s")
+        add(profile, t("Show only this one"), #selector(showOnly), "s")
         add(profile, t("Next status"), #selector(nextProfile), "]")
         let edit = sub(t("Edit"))
         edit.addItem(withTitle: t("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func snapshot(to folder: String) {
         var steps: [(String, () -> Void)] = [
             ("window", {}), ("banner", { self.core.open(.banner) }), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
-            ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
+            ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("when", { self.core.open(.when) }), ("more", { self.core.open(.more) }),
             ("settings", { self.core.open(nil); self.core.settings = true }),
         ]
         func next() {

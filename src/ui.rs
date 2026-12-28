@@ -117,7 +117,7 @@ fn card_end(s: &St) -> i32 {
     AY + 173 + buttons(s).len().max(1) as i32 * 42 + 5
 }
 fn buttons(s: &St) -> Vec<String> {
-    [F::B1Text, F::B2Text].iter().map(|&f| s.draft.t(f).to_string()).filter(|b| !b.is_empty()).collect()
+    s.buttons()
 }
 /// "09:00-17:00" as two times; None when it is blank or something more elaborate.
 fn range(s: &str) -> Option<(Local, Local)> {
@@ -143,7 +143,7 @@ fn groups(s: &St, ui: &Ui) -> [Vec<(&'static str, Vec<(A, &'static str, String)>
         vec![
             ("Starting up", vec![sw(T::Startup, "Start with the computer"), sw(T::StartHidden, "Open in the background"), sw(T::ShowOnLaunch, "Go live right away"),
                 sw(T::CloseToTray, "Keep running when closed"), sw(T::Updates, "Check for updates")]),
-            ("Shortcuts", vec![(A::Key(G::HotkeyToggle), "Hide or show my status", key(G::HotkeyToggle)), (A::Key(G::HotkeyNext), "Next status", key(G::HotkeyNext))]),
+            ("Shortcuts", vec![(A::Key(G::HotkeyToggle), "Pause or resume", key(G::HotkeyToggle)), (A::Key(G::HotkeyNext), "Next status", key(G::HotkeyNext))]),
             ("Backup", vec![(A::Import, "Import statuses", t("Choose a file").into()), (A::Folder, "Settings folder", t("Open").into())]),
         ],
         vec![
@@ -385,23 +385,10 @@ const MODE_TEXTS: [(&str, &str); 3] = [("On", "On Discord, next to the others th
 fn mode_height(s: &St) -> i32 {
     if s.draft.mode == Mode::Turn { 165 } else { 81 }
 }
-/// Everything that can be set about a status, with its present value.
+/// Everything that can be set about a status: what it opens, its name and its present value.
 fn overview(s: &St) -> Vec<(Bub, &'static str, String)> {
-    let d = &s.draft;
-    let or = |v: String, none: &str| if v.is_empty() { t(none).to_string() } else { v };
-    let file = |f: F| or(d.t(f).split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string(), "None");
-    let days: Vec<&str> = live::day_set(d.t(F::Days)).iter().zip(WEEK).filter(|x| *x.0).map(|x| t(&x.1[..3])).collect();
-    let days = if days.len() == 7 { String::new() } else { days.join(" ") };
-    let when = [d.t(F::Programs).to_string(), d.t(F::Hours).to_string(), days].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-    vec![
-        (Bub::Verb, "Activity", t(TYPES[d.c[0]]).to_string()),
-        (Bub::Big, "Picture", file(F::LargeKey)),
-        (Bub::Small, "Small picture", file(F::SmallKey)),
-        (Bub::Timer, "Timer", t(TIMES[d.c[2]]).to_string()),
-        (Bub::Btn, "Buttons", or(buttons(s).join(", "), "None")),
-        (Bub::When, "When it shows", or(when, "Any time")),
-        (Bub::Extra, "More", String::new()),
-    ]
+    let bubs = [Bub::Verb, Bub::Big, Bub::Small, Bub::Timer, Bub::Btn, Bub::When, Bub::Extra];
+    bubs.into_iter().zip(s.overview()).map(|(b, (label, value))| (b, label, value)).collect()
 }
 
 /// Every control that should be there now, in the order Tab visits them.

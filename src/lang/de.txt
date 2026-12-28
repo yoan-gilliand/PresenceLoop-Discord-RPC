@@ -87,8 +87,6 @@ Zum Aktualisieren hier klicken. Es dauert ein paar Sekunden.
 Stattdessen die Download-Seite öffnen?
 {0} wird schon von einer anderen App benutzt.
 "{0}" ist keine Tastenkombination. Versuche Ctrl+Alt+H.
-Meinen Status verbergen
-Meinen Status anzeigen
 Nächster Status
 PresenceLoop öffnen
 Beenden
@@ -104,7 +102,6 @@ Status sofort anzeigen
 Nach dem Schließen weiterlaufen
 Nach Updates suchen
 Tastenkombinationen
-Status verbergen oder anzeigen
 Sicherung
 Status importieren
 Einstellungsordner
@@ -278,6 +275,5 @@ Nur diesen anzeigen
 Aktivität
 Wann er erscheint
 Mehr
-Hinzufügen
 Klicke auf deine Karte, um darauf zu schreiben.
-Zurück
+Pausieren oder fortsetzen

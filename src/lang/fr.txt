@@ -87,8 +87,6 @@ Cliquez ici pour mettre à jour. Cela prend quelques secondes.
 Ouvrir la page de téléchargement ?
 Une autre app utilise déjà {0}.
 "{0}" n'est pas un raccourci. Essayez Ctrl+Alt+H.
-Masquer mon statut
-Afficher mon statut
 Statut suivant
 Ouvrir PresenceLoop
 Quitter
@@ -104,7 +102,6 @@ Afficher le statut tout de suite
 Continuer une fois fermé
 Chercher les mises à jour
 Raccourcis
-Masquer ou afficher mon statut
 Sauvegarde
 Importer des statuts
 Dossier des réglages
@@ -278,6 +275,5 @@ Afficher seulement celui-ci
 Activité
 Quand il s'affiche
 Plus
-Ajouter
 Cliquez sur votre carte pour écrire dessus.
-Retour
+Mettre en pause ou reprendre

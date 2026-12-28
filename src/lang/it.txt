@@ -87,8 +87,6 @@ Fai clic qui per aggiornare. Bastano pochi secondi.
 Aprire la pagina di download?
 Un'altra app usa già {0}.
 "{0}" non è una scorciatoia. Prova Ctrl+Alt+H.
-Nascondi il mio stato
-Mostra il mio stato
 Stato successivo
 Apri PresenceLoop
 Esci
@@ -104,7 +102,6 @@ Mostra subito lo stato
 Continua dopo la chiusura
 Cerca aggiornamenti
 Scorciatoie
-Nascondi o mostra lo stato
 Backup
 Importa stati
 Cartella impostazioni
@@ -278,6 +275,5 @@ Mostra solo questo
 Attività
 Quando appare
 Altro
-Aggiungi
 Fai clic sulla scheda per scrivere.
-Indietro
+Pausa o riprendi

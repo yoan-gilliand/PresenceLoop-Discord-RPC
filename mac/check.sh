@@ -5,7 +5,6 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 cat > "$work/a.ini" <<'INI'
 [settings]
-rotation=1
 rotate_seconds=60
 theme=1
 language=1
@@ -27,21 +26,21 @@ button1_url=example.com
 type=2
 time=7
 minutes=95
-rotate=1
+show=on
 [profile]
 title=Coding
 app_id=123456789012345678
 details=Building something
 programs=code.exe
-rotate=1
+show=turn
 [profile]
 title=Music
-app_id=123456789012345678
 details=Lo-fi mix
-rotate=1
+show=turn
 [profile]
 title=Evening
 programs=Not A Real App
+show=on
 INI
 python3 mac/fake_discord.py "$TMPDIR/discord-ipc-0" > "$work/log" &
 sleep 1
@@ -52,4 +51,7 @@ app=$!
 wait $app
 cat "$work/log"
 grep -q '"details":"Watching a classic"' "$work/log"
-grep -q '^op2' "$work/log" # said goodbye when quitting
+# A second status at the same time, over a line and an application of its own.
+grep -q '"details":"Lo-fi mix"' "$work/log"
+[ "$(grep -c ' op0 ' "$work/log")" = 2 ]
+[ "$(grep -c ' op2 ' "$work/log")" = 2 ] # both said goodbye when quitting

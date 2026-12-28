@@ -87,8 +87,6 @@ Click here to update. It takes a few seconds.
 Open the download page instead?
 Another app already uses {0}.
 "{0}" isn't a shortcut. Try Ctrl+Alt+H.
-Hide my status
-Show my status
 Next status
 Open PresenceLoop
 Quit
@@ -104,7 +102,6 @@ Go live right away
 Keep running when closed
 Check for updates
 Shortcuts
-Hide or show my status
 Backup
 Import statuses
 Settings folder
@@ -278,6 +275,5 @@ Show only this one
 Activity
 When it shows
 More
-Add
 Click your card to type on it.
-Back
+Pause or resume

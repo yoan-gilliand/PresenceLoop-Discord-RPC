@@ -488,6 +488,20 @@ impl St {
 }
 
 impl St {
+    pub fn buttons(&self) -> Vec<String> {
+        [F::B1Text, F::B2Text].iter().map(|&f| self.draft.t(f).to_string()).filter(|b| !b.is_empty()).collect()
+    }
+    /// Everything that can be set about the edited status, with its present value.
+    pub fn overview(&self) -> [(&'static str, String); 7] {
+        let d = &self.draft;
+        let or = |v: String, none: &'static str| if v.is_empty() { tr(none).to_string() } else { v };
+        let file = |f: F| or(d.t(f).split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string(), "None");
+        let days = live::day_set(d.t(F::Days));
+        let some = if days == [true; 7] { String::new() } else { (0..7).filter(|i| days[*i]).map(|i| tr(live::short_day(i))).collect::<Vec<_>>().join(" ") };
+        let when: Vec<String> = [d.t(F::Programs).to_string(), d.t(F::Hours).to_string(), some].into_iter().filter(|x| !x.is_empty()).collect();
+        [("Activity", tr(TYPES[d.c[0]]).into()), ("Picture", file(F::LargeKey)), ("Small picture", file(F::SmallKey)), ("Timer", tr(TIMES[d.c[2]]).into()),
+            ("Buttons", or(self.buttons().join(", "), "None")), ("When it shows", or(when.join(", "), "Any time")), ("More", String::new())]
+    }
     /// Whether the edited status can show now, in words.
     pub fn may_show_text(&self) -> &'static str {
         if !self.draft.has_rules() {

@@ -4,7 +4,7 @@
 //! rules and limits stay in Rust. Strings returned here must be given back to `pl_free`.
 use crate::json::quote;
 use crate::account;
-use crate::lang;
+use crate::lang::{self, tr};
 use crate::live;
 use crate::model::*;
 use crate::state::{St, Tone};
@@ -234,6 +234,10 @@ pub extern "C" fn pl_options() -> *mut c_char {
     give(j.0)
 }
 
+fn mode_number(mode: Mode) -> usize {
+    MODES.iter().position(|m| *m == mode).unwrap_or(2)
+}
+
 /// Everything the window and the menu show right now.
 #[no_mangle]
 pub extern "C" fn pl_snapshot() -> *mut c_char {
@@ -247,9 +251,10 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("selected").raw(s.index(s.sel));
             j.key("status").s(&line);
             j.key("problems").list(s.problems(&v.warnings), |j, p| j.s(&p));
-            j.key("mode").raw(MODES.iter().position(|m| *m == s.draft.mode).unwrap_or(2));
+            j.key("mode").raw(mode_number(s.draft.mode));
             j.key("images").list(&s.cfg.images, |j, i| j.s(i));
             j.key("lines").list(s.draft.lines(), |j, f| j.raw(*f as usize));
+            j.key("overview").list(s.overview(), |j, x| j.obj(|j| { j.key("label").s(tr(x.0)); j.key("value").s(&x.1); }));
             j.key("displays").list(s.draft.display_names(), |j, d| j.s(d));
             j.key("timers").list(s.draft.timers(), |j, n| j.raw(n));
             j.key("appName").s(s.app_name());
@@ -280,7 +285,7 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
                         j.key("sub").s(&r.sub);
                         j.key("image").s(&r.image);
                         j.key("app").s(&r.app);
-                        j.key("on").raw(r.mode != Mode::Off);
+                        j.key("mode").raw(mode_number(r.mode));
                         j.key("live").raw(r.live);
                         j.key("turn").raw(r.turn);
                     });

@@ -87,8 +87,6 @@ Clique aqui para atualizar. Leva alguns segundos.
 Abrir a página de download?
 Outro app já usa {0}.
 "{0}" não é um atalho. Tente Ctrl+Alt+H.
-Ocultar meu status
-Mostrar meu status
 Próximo status
 Abrir o PresenceLoop
 Sair
@@ -104,7 +102,6 @@ Mostrar o status na hora
 Continuar ao fechar
 Buscar atualizações
 Atalhos
-Ocultar ou mostrar meu status
 Backup
 Importar status
 Pasta de configurações
@@ -278,6 +275,5 @@ Mostrar só este
 Atividade
 Quando aparece
 Mais
-Adicionar
 Clique no cartão para escrever.
-Voltar
+Pausar ou retomar

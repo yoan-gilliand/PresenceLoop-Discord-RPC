@@ -417,13 +417,17 @@ pub fn day_set(s: &str) -> [bool; 7] {
         })
     })
 }
+/// "Mon" for 0.
+pub fn short_day(i: usize) -> &'static str {
+    &WEEKDAYS[(i + 1) % 7][..3]
+}
 /// Adds or takes away one day (0 is Monday). None left means any day.
 pub fn flip_day(s: &str, day: usize) -> String {
     let mut set = day_set(s);
     if let Some(d) = set.get_mut(day) {
         *d = !*d;
     }
-    let names: Vec<&str> = (0..7).filter(|&i| set[i]).map(|i| &WEEKDAYS[(i + 1) % 7][..3]).collect();
+    let names: Vec<&str> = (0..7).filter(|&i| set[i]).map(short_day).collect();
     names.join(", ")
 }
 pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
