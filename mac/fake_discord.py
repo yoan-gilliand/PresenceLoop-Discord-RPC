@@ -30,7 +30,7 @@ def talk(c, n):
             op, size = struct.unpack("<II", read(c, 8))
             print(f"{n} op{op} {read(c, size).decode()}", flush=True)
             if op == 0:
-                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "tester"}}, "nonce": None})
+                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "username", "global_name": "your name"}}, "nonce": None})
             elif op == 1:
                 send(c, {"cmd": "SET_ACTIVITY", "evt": None, "data": {}, "nonce": "1"})
     except (EOFError, ConnectionError):

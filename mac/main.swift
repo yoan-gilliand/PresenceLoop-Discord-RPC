@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func snapshot(to folder: String) {
         let c = core
         var steps: [(String, () -> Void)] = [
-            ("a0", { c.act("flip", 3) }), ("a1", {}), ("a2", { c.set(Setting.language, 2) }), ("a3", { c.set(Setting.language, 7) }), ("a4", { c.set(Setting.language, 6) }), ("a5", { c.set(Setting.language, 1); c.open(.line(1)) }),
+            ("a0", { c.act("flip", 3) }), ("a1", {}),
         ]
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }
