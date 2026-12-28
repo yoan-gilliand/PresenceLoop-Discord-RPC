@@ -15,7 +15,7 @@ Set how many minutes it lasts.
 Type a time such as 627:17:36.
 Couldn't save the settings: {0}
 That Discord app ID doesn't look right. It should be 17 to 20 digits.
-Live, {0} left
+Live, {0}
 Live
 Hidden while you're away
 Waiting for Discord

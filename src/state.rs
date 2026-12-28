@@ -557,7 +557,7 @@ impl St {
         } else if line.is_some() && St::is_blank(p) {
             tr("Empty status").into()
         } else if live && turn && !(self.hold && self.sel == p.uid) {
-            trf("Live, {0} left", &[&clock(self.turn_next - sys::now_ms() + 999)])
+            trf("Live, {0}", &[&clock(self.turn_next - sys::now_ms() + 999)])
         } else if live {
             tr("Live").into()
         } else if line.is_some() {

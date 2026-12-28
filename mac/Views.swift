@@ -165,7 +165,7 @@ struct RowView: View {
                 }
                 Spacer(minLength: 0)
                 Toggle(row.title, isOn: Binding(get: { row.on }, set: { _ in if let i = core.index(row.id) { core.act("flip", i) } }))
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .toggleStyle(.switch).controlSize(.mini).labelsHidden()
             }
             if row.live && row.turn && core.s.turn >= 0 && core.bubble == nil { Bar(value: core.s.turn, fill: Accent.now.fill) }
         }
