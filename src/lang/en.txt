@@ -278,3 +278,8 @@ It takes a few seconds. Your statuses stay as they are.
 Update now
 Later
 Remove from the list
+Always show it
+Stays on Discord, next to the others.
+Two statuses are always shown already.
+Always live
+Always shown

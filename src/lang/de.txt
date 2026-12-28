@@ -278,3 +278,8 @@ Es dauert ein paar Sekunden. Deine Status bleiben, wie sie sind.
 Jetzt aktualisieren
 Später
 Aus der Liste entfernen
+Immer anzeigen
+Bleibt auf Discord, neben den anderen.
+Zwei Status werden schon immer gezeigt.
+Immer live
+Immer angezeigt

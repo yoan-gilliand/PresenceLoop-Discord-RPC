@@ -278,3 +278,8 @@ Bastano pochi secondi. I tuoi stati restano come sono.
 Aggiorna ora
 Più tardi
 Togli dall'elenco
+Mostralo sempre
+Resta su Discord, accanto agli altri.
+Due stati sono già sempre mostrati.
+Sempre in diretta
+Sempre mostrato

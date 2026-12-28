@@ -278,3 +278,8 @@ Cela prend quelques secondes. Vos statuts restent tels quels.
 Mettre à jour
 Plus tard
 Retirer de la liste
+Toujours l'afficher
+Reste sur Discord, à côté des autres.
+Deux statuts sont déjà toujours affichés.
+Toujours en direct
+Toujours affiché

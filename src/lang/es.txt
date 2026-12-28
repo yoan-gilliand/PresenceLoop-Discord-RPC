@@ -278,3 +278,8 @@ Tarda unos segundos. Tus estados se quedan como están.
 Actualizar ahora
 Más tarde
 Quitar de la lista
+Mostrarlo siempre
+Se queda en Discord, junto a los demás.
+Ya hay dos estados siempre visibles.
+Siempre en directo
+Siempre visible

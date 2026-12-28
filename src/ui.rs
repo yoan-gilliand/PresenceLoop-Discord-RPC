@@ -45,7 +45,7 @@ enum A {
     Banner, Verb, Big, Small, Line(u8), Timer, Btn(u8),
     // In a bubble.
     Close, Pic(u8), PicPage(bool), RemovePic, Symbol(u8), Live, Kind(u8), Time(u8), Preset(u16), Text(F), Date(D),
-    Program, Hours(bool), Day(u8), Shown, Login, BannerLink, Duplicate, Delete,
+    Pin, Program, Hours(bool), Day(u8), Shown, Login, BannerLink, Duplicate, Delete,
     // Settings.
     Toggle(T), Set(S), Idle, Refresh, Key(G), Import, Folder,
     /// Text that is only drawn.
@@ -292,6 +292,9 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
         Bub::Extra => {
             let d = &s.draft;
             let view = live::build(d, &s.ctx(d.uid));
+            v.push(node(A::Pin, ix - 5, y - 8, iw + 10, 34, Y::Switch(d.pin), t("Always show it")));
+            v.push(node(A::Label, ix, y + 24, iw, 21, small, pin_text(s)));
+            y += PIN_ROW;
             v.push(node(A::Label, ix, y - 5, iw, 21, Y::Label { bold: true, dim: false, wrap: false }, t("Only show it")));
             y += 21;
             let right = |a: A, y: i32, text: &str| node(a, ix + 140, y, iw - 140, 34, Y::Box, text);
@@ -347,6 +350,11 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
     };
     v.push(node(A::Close, BX + BW - 42, 11, 34, 34, Y::Icon(Icon::Close), t("Close")));
     (title, v, y + 5)
+}
+/// Height of the part about always showing a status, in "More options".
+const PIN_ROW: i32 = 63;
+fn pin_text(s: &St) -> &'static str {
+    t(if s.can_pin(s.sel) { "Stays on Discord, next to the others." } else { "Two statuses are always shown already." })
 }
 /// Pictures to offer: those used before, then those uploaded to the Discord application.
 fn gallery(s: &St) -> Vec<String> {
@@ -417,7 +425,7 @@ fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
     for i in 0..b.len().max(1) {
         add(A::Btn(i as u8), AX + 13, AY + 173 + i as i32 * 42, AW - 26, 34, Y::Box, b.get(i).map_or(t("+ add a button"), |b| b));
     }
-    let showing = s.on && s.active == Some(s.sel);
+    let showing = s.chosen(s.sel);
     let (p, x) = (t(if showing { "Hide" } else { "Show" }), t("More options"));
     let (pw, xw) = (wide(p) + 26, wide(x) + 26);
     let right = CX + CW;
@@ -669,7 +677,8 @@ fn paint(h: HWND) {
                     c.round(rc(BX, top, BW, bh), 13.0 * u, PAPER.bg);
                     text(c.dc, t(title), rc(BX + 13, top + 11, BW - 60, 34), TITLE, PAPER.text, LINE);
                     if ui.bub == Bub::Extra {
-                        c.fill(rc(BX + 13, top + 55 + 21 + 39 + 42 + 36 + 26, BW - 26, 1), PAPER.hover);
+                        c.fill(rc(BX + 13, top + 55 + PIN_ROW - 12, BW - 26, 1), PAPER.hover);
+                        c.fill(rc(BX + 13, top + 55 + PIN_ROW + 21 + 39 + 42 + 36 + 26, BW - 26, 1), PAPER.hover);
                     }
                 } else {
                     text(c.dc, t("Click anything on your card to change it."), rc(BX + 13, 233, 250, 89), BIG, p.text, DT_WORDBREAK);
@@ -832,7 +841,7 @@ fn draw_row(c: &mut Canvas, r: RECT, n: usize, selected: bool, focused: bool, p:
     if back != p.side {
         c.boxed(area, 13.0 * u, back, if focused { p.text } else { back }, 1.6 * u);
     }
-    let bar = turn.filter(|_| row.showing);
+    let bar = turn.filter(|_| row.showing && row.turn);
     let lift = if bar.is_some() { px(2) } else { 0 };
     let pr = RECT { left: r.left + px(8), right: r.left + px(8 + 42), top: mid - px(21) - lift, bottom: mid + px(21) - lift };
     if row.image.is_empty() {
@@ -1036,8 +1045,8 @@ fn layout() {
     // SAFETY: a DC for measuring, released below.
     let dc = unsafe { GetDC(h) };
     let wide_of = |s: &str| (measure(dc, s, rc(0, 0, 500, 34), BODY, DT_SINGLELINE).0 as f32 / unit()).ceil() as i32;
-    // The name of the user's own Discord application, for the preview.
-    if let Some(id) = st(|s| (s.cfg.on(T::Pictures) && s.app_name() == "...").then(|| St::app_id(&s.draft).to_string())).flatten() {
+    // The names of the user's own Discord applications.
+    for id in st(|s| if s.cfg.on(T::Pictures) { s.unnamed() } else { Vec::new() }).unwrap_or_default() {
         let name = img::app(&id).name;
         if !name.is_empty() {
             st(|s| s.names.push((id, name)));
@@ -1305,6 +1314,11 @@ fn toggle_member(n: usize) {
     st(|s| s.toggle_member(n));
     evaluate();
 }
+fn toggle_pin(n: usize) {
+    st(|s| s.toggle_pin(n));
+    evaluate();
+    layout();
+}
 fn move_row(from: usize, to: usize) {
     st(|s| s.move_row(from, to));
     layout();
@@ -1350,13 +1364,15 @@ fn import_dialog() {
     }
 }
 fn row_menu(at: Option<HWND>) {
-    let Some((i, n, member, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.rotate, s.draft.title().to_string())) else { return };
-    let mut items = vec![item(t("Show now"), 1), Item { checked: member, ..item(t("In the loop"), 2) }, item("", 0), item(&format!("{}\tF2", t("Rename")), 3),
+    let Some((i, n, member, pin, room, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.rotate, s.draft.pin, s.can_pin(s.sel), s.draft.title().to_string())) else { return };
+    let mut items = vec![item(t("Show now"), 1), Item { checked: member, ..item(t("In the loop"), 2) },
+        Item { checked: pin, off: !pin && !room, ..item(t("Always show it"), 9) }, item("", 0), item(&format!("{}\tF2", t("Rename")), 3),
         item(&format!("{}\tCtrl+D", t("Duplicate")), 4), item(&format!("{}\tAlt+Up", t("Move up")), 5), item(&format!("{}\tAlt+Down", t("Move down")), 6), item(t("Export..."), 7),
         item("", 0), item(&format!("{}\tDel", t("Delete")), 8)];
-    items[5].off = i == 0;
-    items[6].off = i + 1 >= n;
-    items[9].off = n < 2;
+    items[1].off = pin;
+    items[6].off = i == 0;
+    items[7].off = i + 1 >= n;
+    items[10].off = n < 2;
     match menu(&items, at) {
         Some(1) => show_row(i),
         Some(2) => toggle_member(i),
@@ -1374,6 +1390,7 @@ fn row_menu(at: Option<HWND>) {
             }
         }
         Some(8) => delete_selected(),
+        Some(9) => toggle_pin(i),
         _ => {}
     }
 }
@@ -1397,7 +1414,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         if y < 0 || y >= r.bottom || x < 0 || x >= r.right || n >= count() {
             return (-1, false);
         }
-        (n, x >= r.right - px(37) && st(|s| s.cfg.on(T::Rotation)).unwrap_or(false))
+        (n, x >= r.right - px(37) && st(|s| s.cfg.on(T::Rotation) && s.cfg.profiles.get(n as usize).map_or(false, |p| !p.pin)).unwrap_or(false))
     };
     match msg {
         WM_ERASEBKGND => {
@@ -1582,6 +1599,7 @@ fn update_label() -> Option<String> {
         _ => None,
     }
 }
+thread_local!(static ASKED: Cell<bool> = const { Cell::new(false) });
 fn check_updates() {
     let h = main_wnd() as usize;
     // SAFETY: posting to a window that may be gone by then is harmless.
@@ -1597,8 +1615,11 @@ fn install_update() {
 fn update_done(installing: bool) {
     match update::state() {
         update::State::Available { version, .. } => {
-            // SAFETY: plain query on our own window. While it is open, the window itself does the asking.
-            if unsafe { IsWindowVisible(main_wnd()) == 0 } {
+            // The window does the asking: it opens by itself right after launch, but doesn't get in the way later on.
+            // SAFETY: plain query on our own window.
+            if st(|s| sys::now_ms() - s.started_ms < 900_000).unwrap_or(false) && !ASKED.with(|a| a.replace(true)) {
+                show_window();
+            } else if unsafe { IsWindowVisible(main_wnd()) == 0 } {
                 balloon(&tf("PresenceLoop {0} is available", &[&version]), t("Click here to update. It takes a few seconds."));
             }
         }
@@ -1811,7 +1832,7 @@ fn quit() {
 fn tray_menu() {
     let Some((mut items, on)) = st(|s| {
         let v: Vec<Item> = s.cfg.profiles.iter().take(40)
-            .map(|p| Item { checked: s.active == Some(p.uid), ..item(p.title(), 1000 + p.uid as usize) }).collect();
+            .map(|p| Item { checked: s.chosen(p.uid), ..item(p.title(), 1000 + p.uid as usize) }).collect();
         (v, s.on)
     }) else { return };
     items.push(item("", 0));
@@ -2001,7 +2022,7 @@ fn clicked(a: A) {
             layout();
         }
         A::Power => {
-            let showing = st(|s| s.on && s.active == Some(s.sel)).unwrap_or(false);
+            let showing = st(|s| s.chosen(s.sel)).unwrap_or(false);
             if showing { toggle(Some(false)) } else { st(|s| s.save_and_show()); evaluate() }
         }
         A::Update => {
@@ -2061,6 +2082,7 @@ fn clicked(a: A) {
         A::Preset(m) => change(|s| s.draft.set(F::Minutes, &m.to_string())),
         A::Program => program_menu(at),
         A::Hours(on) => change(|s| s.draft.set(F::Hours, if on { "09:00-17:00" } else { "" })),
+        A::Pin => toggle_pin(st(|s| s.index(s.sel)).unwrap_or(0)),
         A::Day(i) => change(|s| {
             let d = live::flip_day(s.draft.t(F::Days), i as usize);
             s.draft.set(F::Days, &d);
@@ -2681,7 +2703,7 @@ pub fn main() {
         tray(NIM_ADD);
         hotkeys();
         let target = h as usize;
-        let worker = rpc::start(move || {
+        rpc::start(move || {
             PostMessageW(target as HWND, MSG_RPC, 0, 0);
         });
         let actions: Vec<String> = args.into_iter().filter(|a| a != "--tray").collect();
@@ -2751,8 +2773,6 @@ pub fn main() {
                 DispatchMessageW(&m);
             }
         }
-        if let Some(t) = worker {
-            let _ = t.join(); // lets the goodbye to Discord finish
-        }
+        rpc::join(); // lets the goodbyes to Discord finish
     }
 }

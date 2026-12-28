@@ -127,7 +127,8 @@ struct Sidebar: View {
     @ViewBuilder func menu(_ row: Row) -> some View {
         if let i = core.index(row.id) {
             Button(t("Show now")) { core.show(row.id) }
-            Toggle(t("In the loop"), isOn: Binding(get: { row.member }, set: { _ in core.act("member", i) }))
+            Toggle(t("In the loop"), isOn: Binding(get: { row.member }, set: { _ in core.act("member", i) })).disabled(row.pinned)
+            Toggle(t("Always show it"), isOn: Binding(get: { row.pinned }, set: { _ in core.act("pin", i) })).disabled(!row.pinned && core.s.rows.filter(\.pinned).count >= 2)
             Divider()
             Button(t("Rename")) { core.select(row.id); core.rename() }
             Button(t("Duplicate")) { core.select(row.id); core.act("duplicate") }
@@ -153,7 +154,7 @@ struct RowView: View {
                     Text(row.sub).font(.system(size: 11)).foregroundStyle(row.showing ? Accent.now.ink : Color.dim).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if core.isOn(.rotation) {
+                if core.isOn(.rotation) && !row.pinned {
                     Button { if let i = core.index(row.id) { core.act("member", i) } } label: {
                         ZStack {
                             RoundedRectangle(cornerRadius: 5).fill(row.member ? Color.ink : .clear)
@@ -166,7 +167,7 @@ struct RowView: View {
                     .accessibilityLabel(t("In the loop")).accessibilityValue(row.member ? "1" : "0")
                 }
             }
-            if row.showing && core.s.turn >= 0 && core.bubble == nil { Bar(value: core.s.turn, fill: Accent.now.fill) }
+            if row.showing && row.turn && core.s.turn >= 0 && core.bubble == nil { Bar(value: core.s.turn, fill: Accent.now.fill) }
         }
         .padding(.horizontal, 8).frame(height: 59)
         .background(selected ? Color.dynamic(0xFAFAFA, 0x262626) : hovered ? Color.dynamic(0xEFEFEF, 0x1C1C1C) : .clear, in: RoundedRectangle(cornerRadius: 13))
@@ -812,6 +813,13 @@ struct MoreBubble: View {
         if p.runModal() == .OK, let u = p.url { flip(app: u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ",", with: "")) }
     }
     var body: some View {
+        let row = core.s.rows[core.s.selected]
+        Toggle(isOn: Binding(get: { row.pinned }, set: { _ in core.act("pin", core.s.selected) })) {
+            HStack { Text(t("Always show it")); Spacer(minLength: 0) }
+        }
+        .toggleStyle(.switch).tint(Paper.ink).disabled(!core.s.canPin)
+        note(core.s.canPin ? t("Stays on Discord, next to the others.") : t("Two statuses are always shown already."))
+        Rectangle().fill(Color(rgb: 0xD8D8D8)).frame(height: 1).padding(.vertical, 3)
         Text(t("Only show it")).fontWeight(.semibold)
         line(t("With this app")) {
             Menu {

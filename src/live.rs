@@ -311,6 +311,16 @@ impl View {
     pub fn blank(&self) -> bool {
         self.name.is_empty() && self.details.is_empty() && self.state.is_empty() && self.large[0].is_empty()
     }
+    /// Discord shows only one of several statuses that have the same name, even from different
+    /// applications. Invisible characters make them different; a missing name becomes the application's.
+    pub fn name_apart(&mut self, app_name: &str, n: usize) {
+        if self.name.is_empty() {
+            self.name = app_name.into();
+        }
+        if !self.name.is_empty() && self.name.encode_utf16().count() + n <= 128 {
+            self.name.push_str(&"\u{2060}".repeat(n));
+        }
+    }
     /// The `activity` object Discord expects.
     pub fn json(&self) -> String {
         let mut o = format!("{{\"type\":{},\"status_display_type\":{}", TYPE_CODES[self.kind.min(3)], DISPLAY_CODES[self.display.min(2)]);

@@ -39,6 +39,8 @@ pub struct Profile {
     pub f: [String; 26],
     pub c: [usize; 3],
     pub rotate: bool,
+    /// Always shown, next to whatever else is.
+    pub pin: bool,
 }
 impl Profile {
     pub fn t(&self, f: F) -> &str {
@@ -248,7 +250,8 @@ pub fn write_profile(out: &mut String, p: &Profile) {
     for (k, v) in C_KEYS.iter().zip(&p.c) {
         out.push_str(&format!("{k}={v}\n"));
     }
-    out.push_str(&format!("rotate={}\n\n", p.rotate as u8));
+    out.push_str(&format!("rotate={}\n", p.rotate as u8));
+    out.push_str(if p.pin { "pin=1\n\n" } else { "\n" });
 }
 
 pub fn write_config(c: &Config) -> String {
@@ -305,6 +308,8 @@ pub fn read_config(text: &str) -> Config {
                 p.c[i] = choice(v, [TYPES.len(), DISPLAYS.len(), TIMES.len()][i]);
             } else if k == "rotate" {
                 p.rotate = v == "1";
+            } else if k == "pin" {
+                p.pin = v == "1";
             }
         } else if let Some(i) = G_KEYS.iter().position(|x| *x == k) {
             c.g[i] = unescape(v);
@@ -422,7 +427,7 @@ mod tests {
         for i in 0..26 {
             c.profiles[0].f[i] = format!("v{i} = \\n back\\slash é🎮 [profile]");
         }
-        c.profiles.push(Profile { uid: 2, rotate: true, c: [3, 2, 7], ..Default::default() });
+        c.profiles.push(Profile { uid: 2, rotate: true, pin: true, c: [3, 2, 7], ..Default::default() });
         c.base = 1;
         c.images = vec!["https://a.b/c.png".into(), "x = y".into()];
         assert_eq!(read_config(&write_config(&c)), c);

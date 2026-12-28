@@ -278,3 +278,8 @@ Leva alguns segundos. Seus status ficam como estão.
 Atualizar agora
 Mais tarde
 Tirar da lista
+Mostrar sempre
+Fica no Discord, ao lado dos outros.
+Já há dois status sempre visíveis.
+Sempre ao vivo
+Sempre visível

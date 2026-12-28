@@ -28,7 +28,7 @@ struct Options: Decodable {
 struct Row: Decodable, Identifiable, Equatable {
     let id: Int
     let title, sub, image, app: String
-    let showing, member: Bool
+    let showing, member, pinned, turn: Bool
 }
 struct Card: Decodable {
     let kind: Int
@@ -37,7 +37,7 @@ struct Card: Decodable {
     let start, end, now: Int
 }
 struct Snapshot: Decodable {
-    let on, active: Bool
+    let on, active, canPin: Bool
     let selected, tone, members: Int
     let status, every, app, appName, user, username, avatar, ornament, mayShow, memberText: String
     let fields, globals, problems, images, displays: [String]
