@@ -9,7 +9,7 @@ final class Updates: ObservableObject {
         case available(version: String, hash: String)
         case failed(String)
     }
-    @Published var state = State.unknown
+    @Published private(set) var state = State.unknown
     private var timer: Timer?
     /// The user pressed "Later"; opening the window brings the question back.
     @Published var later = false

@@ -49,11 +49,15 @@ impl Pic {
 
 #[derive(Clone)]
 pub enum Got { Loading, Ready(Arc<Pic>, Arc<Pic>), Failed }
-enum Job { Picture(String), List(String) }
+enum Job { Picture(String), List(String), App(String) }
+/// A Discord application: its name and the address of its icon, which Discord shows when there is no picture.
+#[derive(Clone, Default)]
+pub struct App { pub name: String, pub icon: String }
 struct Store {
     pics: HashMap<String, Got>,
     /// Pictures uploaded to a Discord application: name and number.
     lists: HashMap<String, Vec<(String, String)>>,
+    apps: HashMap<String, App>,
     jobs: mpsc::Sender<Job>,
 }
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
@@ -61,7 +65,7 @@ static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 /// `ready` is called from the picture thread each time something arrives.
 pub fn start(ready: impl Fn() + Send + 'static) {
     let (jobs, rx) = mpsc::channel();
-    let _ = STORE.set(Mutex::new(Store { pics: HashMap::new(), lists: HashMap::new(), jobs }));
+    let _ = STORE.set(Mutex::new(Store { pics: HashMap::new(), lists: HashMap::new(), apps: HashMap::new(), jobs }));
     let _ = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
         let put = |f: &dyn Fn(&mut Store)| if let Some(Ok(mut s)) = STORE.get().map(|s| s.lock()) { f(&mut s) };
         for job in rx {
@@ -72,6 +76,15 @@ pub fn start(ready: impl Fn() + Send + 'static) {
                         Got::Ready(Arc::new(p), soft)
                     });
                     put(&|s| { s.pics.insert(url.clone(), got.clone()); });
+                }
+                Job::App(id) => {
+                    let v = get(&format!("https://discord.com/api/v9/applications/{id}/rpc"), 1 << 20).ok().and_then(|b| json::parse(&b));
+                    let plain = |s: &&str| !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                    let app = v.map_or(App::default(), |v| App {
+                        name: v.text("name").unwrap_or("").chars().take(128).collect(),
+                        icon: v.text("icon").filter(plain).map_or(String::new(), |i| format!("https://cdn.discordapp.com/app-icons/{id}/{i}.png?size=256")),
+                    });
+                    put(&|s| { s.apps.insert(id.clone(), app.clone()); });
                 }
                 Job::List(app) => {
                     let list = get(&format!("https://discord.com/api/v9/oauth2/applications/{app}/assets"), 2 << 20).ok().and_then(|b| json::parse(&b)).map_or(Vec::new(), |v| names(&v));
@@ -124,9 +137,26 @@ pub fn uploaded(app: &str) -> Vec<(String, String)> {
         Vec::new()
     }).unwrap_or_default()
 }
+/// Name and icon of an application, empty until they have arrived.
+pub fn app(id: &str) -> App {
+    if id.is_empty() {
+        return App::default();
+    }
+    with(|s| {
+        if let Some(a) = s.apps.get(id) {
+            return a.clone();
+        }
+        s.apps.insert(id.to_string(), App::default());
+        let _ = s.jobs.send(Job::App(id.to_string()));
+        App::default()
+    }).unwrap_or_default()
+}
 /// Tries again what didn't load, when the window is opened.
 pub fn retry() {
-    with(|s| s.pics.retain(|_, g| !matches!(g, Got::Failed)));
+    with(|s| {
+        s.pics.retain(|_, g| !matches!(g, Got::Failed));
+        s.apps.retain(|_, a| !a.name.is_empty());
+    });
 }
 
 const MAX: i32 = 480;

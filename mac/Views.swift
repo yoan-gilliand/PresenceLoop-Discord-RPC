@@ -423,6 +423,7 @@ struct ProfileCard: View {
 /// The activity card. Everything on it can be clicked.
 struct Activity: View {
     @ObservedObject var core = Core.shared
+    @ObservedObject var pictures = Pictures.shared
     @FocusState private var line: Int?
 
     func lit(_ b: Bubble) -> Color { core.bubble == b ? .hover : .clear }
@@ -438,7 +439,8 @@ struct Activity: View {
             HStack(alignment: .top, spacing: 8) {
                 ZStack(alignment: .bottomTrailing) {
                     Button { core.open(.big) } label: {
-                        Picture(app: core.s.app, key: core.field(.largeKey)).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
+                        // Without a picture, Discord shows the application's icon.
+                        Picture(app: core.s.app, key: core.field(.largeKey).isEmpty ? Pictures.shared.icon(core.s.app) : core.field(.largeKey)).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(core.bubble == .big ? Color.ink : .clear, lineWidth: 3)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(t("Picture"))
@@ -513,10 +515,14 @@ struct TimerLine: View {
             }
             .font(.system(size: 11)).foregroundStyle(Color.dim)
         } else if v.end > 0 {
-            Text(t("{0} left", clock(v.end - v.now))).foregroundStyle(Accent.now.ink)
+            HStack(spacing: 5) {
+                Image(systemName: "hourglass").font(.system(size: 11))
+                Text(clock(v.end - v.now))
+            }
+            .foregroundStyle(Accent.now.ink)
         } else if v.start > 0 {
             HStack(spacing: 5) {
-                Image(systemName: ["gamecontroller.fill", "music.note", "tv.fill", "trophy.fill"][v.kind]).font(.system(size: 11))
+                Image(systemName: ["gamecontroller.fill", "music.note", "display", "gamecontroller.fill"][v.kind]).font(.system(size: 11))
                 Text(clock(v.now - v.start))
             }
             .foregroundStyle(Accent.now.ink)
@@ -868,10 +874,12 @@ struct MoreBubble: View {
             .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
         }
         note(core.s.memberText)
-        line(t("Group size")) {
-            PaperField("2", .partySize)
-            Text("/")
-            PaperField("5", .partyMax)
+        if core.s.choices[Choice.type.rawValue] == 0 { // only "Playing" shows a group
+            line(t("Group size")) {
+                PaperField("2", .partySize)
+                Text("/")
+                PaperField("5", .partyMax)
+            }
         }
         line(t("Name in the list")) { PaperField(t("Automatic"), .title) }
         line(t("Discord app ID")) { PaperField(t("Built in"), .appId) }

@@ -33,6 +33,23 @@ La colonne clavier concerne Windows.
 
 Dans **Plus d'options**, **L'afficher seulement** lie un statut à une app, à des heures ou à des jours. En dehors, il reste caché et **Défilement auto** le saute. Quand son moment arrive, il s'affiche tout seul : un statut lié à une app passe toujours en premier, un statut lié à des heures ou des jours continue d'alterner s'il est coché pour **Défilement auto**. Si plusieurs correspondent, le plus haut dans la liste gagne. **Afficher** l'emporte jusqu'à ce que la situation change.
 
+## Ce que Discord affiche
+
+Vérifié dans l'app Discord sur Mac en décembre 2026 :
+
+| | Joue à | Écoute | Regarde | Participe à |
+|---|---|---|---|---|
+| Lignes sous le titre | 3 | 3 | 2 | 3 |
+| Minuteur qui monte | oui | oui | oui | oui |
+| Compte à rebours | oui | non | oui | oui |
+| Barre de progression | non | oui | oui | non |
+| Taille du groupe | oui | non | non | non |
+
+- Discord affiche toujours un minuteur. **Bloqué à 0:00** est ce qui se rapproche le plus de « aucun ».
+- Sans image, il montre l'icône de votre app Discord.
+- Dans la liste des membres, votre statut personnalisé prend la place du texte sous votre nom.
+- Discord refuse les autres types, comme Streaming.
+
 ## Texte dynamique
 
 Utilisez **Insérer un texte dynamique**, ou tapez : `{time}` `{time12}` `{date}` `{weekday}` `{day}` `{month}` `{year}` `{greeting}` `{cpu}` `{ram}` `{battery}` `{uptime}` `{shown}` `{countdown:2027-12-25}` `{days:2027-12-25}` `{since:2020-01-01}` `{random:un|deux|trois}`

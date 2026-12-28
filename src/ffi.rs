@@ -118,6 +118,7 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
         "saveshow" => s.save_and_show(),
         "apply" => s.apply(),
         "forget" => { s.cfg.forget_image(&text); s.save() }
+        "appname" => if let Some((id, name)) = text.split_once('\n') { s.names.push((id.into(), name.into())) },
         "hold" => s.set_hold(a != 0),
         "language" => lang::set_system(&text),
         "save" => s.save(),
@@ -408,7 +409,7 @@ mod tests {
             run("apply", 0, "");
             pl_evaluate();
             assert_eq!(look("status"), "Live on Discord");
-            assert_eq!(look("memberText"), "Friends see: Listening to Modelling");
+            assert_eq!(look("memberText"), "Without a custom status: Listening to Modelling");
 
             run("hold", 0, "");
             run("move", 1000, "");

@@ -6,7 +6,6 @@ Good evening
 {0} isn't a valid web link.
 Links copied from a Discord chat stop working after a day. Use a picture hosted elsewhere.
 "{0}" isn't a link. Picture names only work with your own Discord app ID.
-The small picture only shows together with a big one.
 A button needs both a text and a link.
 The button text is too long and gets cut.
 The group size needs two numbers above 0.
@@ -75,7 +74,6 @@ Click anything on your card to change it.
 Your friends see it right away.
 Your profile
 Open Discord to see it here
-{0} left
 + timer
 ({0} of {1})
 {0} each
@@ -212,7 +210,7 @@ Playing
 Listening to
 Watching
 Competing in
-No timer
+Stuck at 0:00
 Since Discord opened
 Since PresenceLoop opened
 Since now
@@ -274,7 +272,7 @@ No condition: it can show at any time.
 Right now: no, it waits.
 Right now: yes, it can show.
 Waiting for its app, hours or days
-Friends see: {0}
+Without a custom status: {0}
 PresenceLoop {0} is ready
 It takes a few seconds. Your statuses stay as they are.
 Update now

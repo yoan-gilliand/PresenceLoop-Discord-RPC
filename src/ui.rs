@@ -321,6 +321,9 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             v.push(node(A::Label, ix, y, iw, 21, small, s.may_show_text()));
             y += 34;
             for (l, a) in [("Under your name", A::Shown), ("Group size", A::Label), ("Name in the list", A::Text(F::Title)), ("Discord app ID", A::Text(F::AppId))] {
+                if a == A::Label && d.c[0] != 0 {
+                    continue; // only "Playing" shows a group
+                }
                 v.push(node(A::Label, ix, y, 137, 34, plain, t(l)));
                 match a {
                     A::Shown => v.push(right(a, y, t(d.display_names()[d.c[1]]))),
@@ -790,8 +793,8 @@ fn draw_timer(c: &mut Canvas, r: RECT, v: &View, now: i64, p: &Pal) {
             c.round(bar, 2.0 * u, p.line);
             c.round(RECT { right: bar.left + ((bar.right - bar.left) as i64 * done / len) as i32, ..bar }, 2.0 * u, p.text);
         }
-        (_, Some(b)) => text(c.dc, &tf("{0} left", &[&clock(b - now)]), r, BODY, ink, LINE),
-        (Some(a), None) => text(c.dc, &format!("{} {}", ["🎮", "♫", "📺", "🏆"][v.kind.min(3)], clock(now - a)), r, BODY, ink, LINE),
+        (_, Some(b)) => text(c.dc, &format!("⌛ {}", clock(b - now)), r, BODY, ink, LINE),
+        (Some(a), None) => text(c.dc, &format!("{} {}", ["🎮", "♫", "📺", "🎮"][v.kind.min(3)], clock(now - a)), r, BODY, ink, LINE),
         _ => text(c.dc, t("+ timer"), r, BODY, p.dim, LINE),
     }
 }
@@ -1003,6 +1006,14 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
                         under(c, r, 8.0 * u);
                         draw_picture(c, r, 8.0 * u, &app, key, &p, lit);
                     }
+                    // Without a picture, Discord shows the application's icon.
+                    if a == A::Big && key.is_empty() && st(|s| s.cfg.on(T::Pictures)).unwrap_or(false) {
+                        let icon = img::app(&app).icon;
+                        if let (false, Got::Ready(i, _)) = (icon.is_empty(), picture("", &icon)) {
+                            let r = if ring || focused { RECT { left: r.left + px(3), right: r.right - px(3), top: r.top + px(3), bottom: r.bottom - px(3) } } else { r };
+                            c.picture(r, 8.0 * u, &i, if lit { 215 } else { 256 });
+                        }
+                    }
                     // Taking a picture out of the list; those uploaded to a Discord app aren't ours to remove.
                     if a != A::Big && (lit || focused) && key.contains("://") {
                         let (x, y) = (r.right as f32 - 14.0 * u, r.top as f32 + 14.0 * u);
@@ -1027,6 +1038,13 @@ fn layout() {
     // SAFETY: a DC for measuring, released below.
     let dc = unsafe { GetDC(h) };
     let wide_of = |s: &str| (measure(dc, s, rc(0, 0, 500, 34), BODY, DT_SINGLELINE).0 as f32 / unit()).ceil() as i32;
+    // The name of the user's own Discord application, for the preview.
+    if let Some(id) = st(|s| (s.cfg.on(T::Pictures) && s.app_name() == "...").then(|| St::app_id(&s.draft).to_string())).flatten() {
+        let name = img::app(&id).name;
+        if !name.is_empty() {
+            st(|s| s.names.push((id, name)));
+        }
+    }
     let nodes = if let Some((_, open)) = asking() { Some(ask_scene(open)) } else { st(|s| scene(s, &ui, &wide_of)) };
     // SAFETY: from GetDC above.
     unsafe { ReleaseDC(h, dc) };

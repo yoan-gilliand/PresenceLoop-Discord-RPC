@@ -6,7 +6,6 @@ Buenas noches
 {0}: no es un enlace web válido.
 Los enlaces copiados de un chat de Discord caducan en un día. Usa una imagen alojada en otro sitio.
 "{0}" no es un enlace. Los nombres de imagen solo funcionan con tu propio ID de aplicación de Discord.
-La imagen pequeña solo aparece junto a una grande.
 Un botón necesita un texto y un enlace.
 El texto del botón es demasiado largo y se corta.
 El tamaño del grupo necesita dos números mayores que 0.
@@ -75,7 +74,6 @@ Haz clic en tu tarjeta para cambiar lo que quieras.
 Tus amigos lo ven al momento.
 Tu perfil
 Abre Discord para verlo aquí
-quedan {0}
 + temporizador
 ({0} de {1})
 {0} c/u
@@ -212,7 +210,7 @@ Jugando a
 Escuchando
 Viendo
 Compitiendo en
-Sin temporizador
+Fijo en 0:00
 Desde que se abrió Discord
 Desde que se abrió PresenceLoop
 Desde ahora
@@ -274,7 +272,7 @@ Sin condiciones: puede mostrarse en cualquier momento.
 Ahora mismo: no, está esperando.
 Ahora mismo: sí, puede mostrarse.
 Esperando su aplicación, horas o días
-Tus amigos ven: {0}
+Sin estado personalizado: {0}
 PresenceLoop {0} está listo
 Tarda unos segundos. Tus estados se quedan como están.
 Actualizar ahora

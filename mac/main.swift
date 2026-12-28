@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var steps: [(String, () -> Void)] = [
             ("window", {}), ("banner", { self.core.open(.banner) }), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
             ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
-            ("zupdate", { self.core.open(nil); Updates.shared.state = .available(version: "1.1.2", hash: "") }), ("zsettings", { Updates.shared.later = true; self.core.open(nil); self.core.settings = true }),
+            ("zcompeting", { self.core.open(nil); self.core.set(Choice.type, 3); self.core.set(Field.largeKey, ""); self.core.set(Field.name, "") }), ("zplaying", { self.core.set(Choice.type, 0); self.core.set(Field.name, ""); self.core.set(Field.partySize, "2"); self.core.set(Field.partyMax, "5"); self.core.set(Choice.time, 6); self.core.set(Field.minutes, "60"); self.core.open(.more) }), ("zzero", { self.core.set(Choice.type, 2); self.core.set(Choice.time, 0); self.core.open(.timer) }), ("settings", { self.core.open(nil); self.core.settings = true }),
         ]
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }
