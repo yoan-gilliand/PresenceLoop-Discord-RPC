@@ -126,9 +126,6 @@ fn range(s: &str) -> Option<(Local, Local)> {
     };
     Some((f(a)?, f(b)?))
 }
-fn day_on(s: &str, day: usize) -> bool {
-    s.trim().is_empty() || live::days_match(s, &Local { wd: (day as u32 + 1) % 7, ..Default::default() })
-}
 
 /// The settings page: columns of titled groups of lines.
 fn groups(s: &St, ui: &Ui) -> [Vec<(&'static str, Vec<(A, &'static str, String)>)>; 2] {
@@ -314,8 +311,9 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
                 v.push(node(A::Hours(false), ix + iw - 30, y, 30, 34, Y::Icon(Icon::Close), t("Any time")));
             }
             y += 42;
+            let days = live::day_set(d.t(F::Days));
             for (i, n) in WEEK.iter().enumerate() {
-                v.push(node(A::Day(i as u8), ix + i as i32 * 38, y, 34, 34, Y::Day(day_on(d.t(F::Days), i)), t(n)));
+                v.push(node(A::Day(i as u8), ix + i as i32 * 38, y, 34, 34, Y::Day(days[i]), t(n)));
             }
             y += 36;
             v.push(node(A::Label, ix, y, iw, 21, small, s.may_show_text()));
@@ -1895,7 +1893,11 @@ fn date_text(l: &SYSTEMTIME) -> String {
 fn date_changed(d: D, set: bool, l: &SYSTEMTIME) {
     st(|s| match d {
         D::Start => s.draft.set(F::Start, &if set { date_text(l) } else { String::new() }),
-        D::End => s.draft.set(F::End, &if set { date_text(l) } else { String::new() }),
+        D::End => {
+            // Ticking the box offers an hour from now; the present would already be over.
+            let l = if s.draft.t(F::End).is_empty() { SYSTEMTIME { wHour: (l.wHour + 1).min(23), wMinute: if l.wHour == 23 { 59 } else { l.wMinute }, ..*l } } else { *l };
+            s.draft.set(F::End, &if set { date_text(&l) } else { String::new() })
+        }
         D::From | D::To => {
             let now = s.draft.t(F::Hours).to_string();
             let (a, b) = now.split_once('-').unwrap_or(("00:00", "24:00"));
@@ -1941,7 +1943,9 @@ fn program_menu(at: HWND) {
         x.id = i + 1;
     }
     let n = items.len();
-    items.push(item("", 0));
+    if n > 0 {
+        items.push(item("", 0));
+    }
     items.push(item(t("Another app..."), n + 1));
     items.push(item(t("None"), n + 2));
     let pick = match menu(&items, Some(at)) {
@@ -2057,9 +2061,8 @@ fn clicked(a: A) {
         A::Program => program_menu(at),
         A::Hours(on) => change(|s| s.draft.set(F::Hours, if on { "09:00-17:00" } else { "" })),
         A::Day(i) => change(|s| {
-            let now = s.draft.t(F::Days).to_string();
-            let on: Vec<&str> = (0..7).filter(|&d| day_on(&now, d) != (d == i as usize)).map(|d| &WEEK[d][..3]).collect();
-            s.draft.set(F::Days, &if on.len() == 7 { String::new() } else { on.join(", ") });
+            let d = live::flip_day(s.draft.t(F::Days), i as usize);
+            s.draft.set(F::Days, &d);
         }),
         A::Shown => {
             let list: Vec<String> = st(|s| s.draft.display_names()).unwrap_or(DISPLAYS).iter().map(|d| t(d).to_string()).collect();
@@ -2346,7 +2349,13 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         set_text(ctl(a), &st(|s| show_span(s.rotate_ms() as u64 / 1000)).unwrap_or_default());
                         SendMessageW(ctl(a), EM_SETSEL, 0, -1);
                     }
-                    _ => invalidate(None),
+                    _ => {
+                        // A link is replaced as a whole. Posted, because the click that brought the focus still moves the cursor.
+                        if matches!(a, A::BannerLink | A::Text(F::LargeKey | F::SmallKey | F::LargeUrl | F::SmallUrl | F::DetailsUrl | F::StateUrl | F::B1Url | F::B2Url | F::AppId)) {
+                            PostMessageW(ctl(a), EM_SETSEL, 0, -1);
+                        }
+                        invalidate(None)
+                    }
                 },
                 EN_KILLFOCUS if edit => {
                     if a == A::Every {

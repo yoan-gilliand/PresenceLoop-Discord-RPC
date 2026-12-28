@@ -31,7 +31,7 @@ La colonne clavier concerne Windows.
 
 **Défilement auto** affiche les statuts cochés à tour de rôle. Utilisez − et +, ou cliquez sur la durée et tapez `45`, `1m30` ou `2h` (5 secondes au minimum). Il attend pendant que vous modifiez le statut affiché.
 
-Dans **Plus d'options**, **L'afficher seulement** lie un statut à une app, à des heures ou à des jours. En dehors, il reste caché et **Défilement auto** le saute. Quand son moment arrive, il s'affiche tout seul : un statut lié à une app passe toujours en premier, un statut lié à des heures ou des jours continue d'alterner s'il est coché pour **Défilement auto**. Si plusieurs correspondent, le plus haut dans la liste gagne. **Afficher** l'emporte jusqu'à ce que la situation change.
+Dans **Plus d'options**, **L'afficher seulement** lie un statut à une app, à des heures ou à des jours. Cochez seulement les jours voulus ; aucun coché veut dire n'importe quel jour, et une nuit comme 22:00-02:00 appartient au jour où elle commence. En dehors, il reste caché et **Défilement auto** le saute. Quand son moment arrive, il s'affiche tout seul : un statut lié à une app passe toujours en premier, un statut lié à des heures ou des jours continue d'alterner s'il est coché pour **Défilement auto**. Si plusieurs correspondent, le plus haut dans la liste gagne. **Afficher** l'emporte jusqu'à ce que la situation change.
 
 ## Ce que Discord affiche
 

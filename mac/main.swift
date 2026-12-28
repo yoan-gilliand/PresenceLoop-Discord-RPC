@@ -163,10 +163,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// `--snapshot folder` saves a picture of every bubble and quits; used by the automatic checks.
     private func snapshot(to folder: String) {
+        let c = core
+        let today = (Calendar.current.component(.weekday, from: Date()) + 5) % 7
+        func say(_ s: String) { print("CHECK \(s) | \(c.s.mayShow) | \(c.s.status) | days=\(c.field(.days)) hours=\(c.field(.hours)) programs=\(c.field(.programs))"); fflush(stdout) }
+        func day(_ d: Int) { c.send("day", d); c.apply() }
+        func hours(_ h: String) { c.set(.hours, h); c.apply() }
         var steps: [(String, () -> Void)] = [
-            ("window", {}), ("banner", { self.core.open(.banner) }), ("picture", { self.core.open(.big) }), ("text", { self.core.open(.line(1)) }), ("timer", { self.core.open(.timer) }),
-            ("verb", { self.core.open(.verb) }), ("buttons", { self.core.open(.buttons) }), ("more", { self.core.open(.more) }),
-            ("zcompeting", { self.core.open(nil); self.core.set(Choice.type, 3); self.core.set(Field.largeKey, ""); self.core.set(Field.name, "") }), ("zplaying", { self.core.set(Choice.type, 0); self.core.set(Field.name, ""); self.core.set(Field.partySize, "2"); self.core.set(Field.partyMax, "5"); self.core.set(Choice.time, 6); self.core.set(Field.minutes, "60"); self.core.open(.more) }), ("zzero", { self.core.set(Choice.type, 2); self.core.set(Choice.time, 0); self.core.open(.timer) }), ("settings", { self.core.open(nil); self.core.settings = true }),
+            ("window", {}), ("m0", { c.open(.more); say("none") }),
+            ("m1", { day((today + 1) % 7); say("tomorrow only: wait") }),
+            ("m2", { day(today); say("today too: show") }),
+            ("m3", { (0..<7).filter { !c.s.days[$0] }.forEach(day); say("all seven: no condition") }),
+            ("m4", { day(today); say("all but today: wait") }),
+            ("m5", { (0..<7).filter { c.s.days[$0] }.forEach(day); say("none left: no condition") }),
+            ("m6", { hours("00:00-24:00"); say("all day: show") }),
+            ("m7", { hours("09:00-09:00"); say("equal ends: show") }),
+            ("m8", { hours(""); c.set(.programs, "PresenceLoop"); c.apply(); say("open app: show") }),
+            ("m9", { c.set(.programs, "Not Running"); c.apply(); say("closed app: wait") }),
+            ("n0", { c.set(.programs, ""); c.apply(); say("none") }),
         ]
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }

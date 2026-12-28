@@ -119,6 +119,7 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
         "apply" => s.apply(),
         "forget" => { s.cfg.forget_image(&text); s.save() }
         "appname" => if let Some((id, name)) = text.split_once('\n') { s.names.push((id.into(), name.into())) },
+        "day" => { let d = live::flip_day(s.draft.t(F::Days), n); s.draft.set(F::Days, &d) }
         "hold" => s.set_hold(a != 0),
         "language" => lang::set_system(&text),
         "save" => s.save(),
@@ -251,6 +252,7 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("displays").list(s.draft.display_names(), |j, d| j.s(d));
             j.key("timers").list(s.draft.timers(), |j, n| j.raw(n));
             j.key("appName").s(s.app_name());
+            j.key("days").list(live::day_set(s.draft.t(F::Days)), |j, d| j.raw(d));
             j.key("mayShow").s(s.may_show_text());
             j.key("memberText").s(&s.member_text(&v));
             j.key("app").s(St::app_id(&s.draft));
@@ -393,7 +395,7 @@ mod tests {
             let look = |k: &str| json::parse(own(pl_snapshot()).unwrap().as_bytes()).unwrap().text(k).unwrap().to_string();
             run("hold", 1, "");
             run("field", F::Programs as i64, "");
-            run("field", F::Hours as i64, "00:00-00:00");
+            run("field", F::Hours as i64, "25:00-26:00");
             run("apply", 0, "");
             pl_evaluate();
             assert_eq!((look("mayShow"), look("status")), ("Right now: no, it waits.".into(), "Waiting for its app, hours or days".into()));
@@ -401,7 +403,7 @@ mod tests {
             run("saveshow", 0, "");
             pl_evaluate();
             assert_eq!(look("status"), "Live on Discord");
-            run("field", F::Hours as i64, "00:00-00:00, 1:00-1:00");
+            run("field", F::Hours as i64, "25:00-26:00, 26:00-27:00");
             run("apply", 0, "");
             pl_evaluate();
             assert_eq!(look("status"), "Waiting for its app, hours or days");
@@ -409,6 +411,32 @@ mod tests {
             run("apply", 0, "");
             pl_evaluate();
             assert_eq!(look("status"), "Live on Discord");
+            // Every day but today keeps it hidden; today alone lets it show.
+            let today = (sys::local_now().wd as i64 + 6) % 7;
+            run("field", F::Hours as i64, "");
+            for d in (0..7).filter(|d| *d != today) {
+                run("day", d, "");
+            }
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("mayShow"), "Right now: no, it waits.");
+            run("day", today, "");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("mayShow"), "No condition: it can show at any time.");
+            run("day", (today + 1) % 7, "");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!((look("mayShow"), look("status")), ("Right now: yes, it can show.".into(), "Live on Discord".into()));
+            // An app: closed, then open.
+            run("field", F::Programs as i64, "Some App");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("mayShow"), "Right now: no, it waits.");
+            run("field", F::Programs as i64, "Some App, Finder");
+            run("apply", 0, "");
+            pl_evaluate();
+            assert_eq!(look("mayShow"), "Right now: yes, it can show.");
             assert_eq!(look("memberText"), "Without a custom status: Listening to Modelling");
 
             run("hold", 0, "");

@@ -482,6 +482,8 @@ impl St {
             tr("Not showing").into()
         } else if showing {
             tr("Live").into()
+        } else if self.active == Some(p.uid) && St::app_id(p).is_empty() {
+            tr("Not showing").into()
         } else if self.active == Some(p.uid) {
             if self.away { tr("Hidden while you're away").into() } else { tr("Waiting for Discord").into() }
         } else if next {

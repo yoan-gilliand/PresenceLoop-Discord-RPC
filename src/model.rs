@@ -77,7 +77,8 @@ impl Profile {
         TIME_ORDER.iter().copied().filter(|t| fits(*t) || self.c[2] == *t).collect()
     }
     pub fn has_rules(&self) -> bool {
-        [F::Programs, F::Hours, F::Days].iter().any(|&f| !self.t(f).is_empty())
+        let days = crate::live::day_set(self.t(F::Days));
+        !self.t(F::Programs).is_empty() || !self.t(F::Hours).is_empty() || !self.t(F::Days).is_empty() && days != [true; 7]
     }
 }
 
