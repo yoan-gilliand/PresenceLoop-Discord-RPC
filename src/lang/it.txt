@@ -21,7 +21,6 @@ Nascosto mentre sei via
 In attesa di Discord
 Prossimo
 Con {0}
-Clicca per mostrare
 Stato vuoto
 Premi i tasti
 Nessuno
@@ -56,7 +55,6 @@ Elimina
 Chiudi
 I tuoi stati
 Nuovo stato
-Cambio automatico
 Meno tempo
 Tempo per ciascuno
 Più tempo
@@ -64,14 +62,11 @@ Immagine piccola
 Immagine
 Timer
 + aggiungi un pulsante
-Altre opzioni
 Caricamento...
 Impostazioni
 Versione {0}, aggiornata
 Versione {0}, impossibile cercare aggiornamenti
 Versione {0}
-Clicca sulla tua scheda per cambiare quello che vuoi.
-I tuoi amici lo vedono subito.
 Il tuo profilo
 Apri Discord per vederlo qui
 + timer
@@ -79,8 +74,6 @@ Apri Discord per vederlo qui
 {0} l'uno
 È il tuo unico stato. Aggiungine un altro prima di eliminarlo.
 Eliminare "{0}"? Non si può annullare.
-Mostra ora
-Nella rotazione
 Rinomina
 Sposta su
 Sposta giù
@@ -126,7 +119,6 @@ Quale Discord
 Nascondi quando sono via
 Aggiorna testo dinamico
 Carica immagini
-Cambia in ordine casuale
 Cosa stai facendo?
 Scegli un'immagine
 Scegli un'immagine piccola
@@ -139,18 +131,11 @@ ID app Discord
 + prima riga
 + seconda riga
 + terza riga
-Mostra quelli spuntati, uno dopo l'altro.
-Il tuo stato resta finché non lo cambi.
 Fatto
-Nascondi
-Mostra
-Nascosto
 Non visibile
 Connessione a Discord
 In attesa che Discord si apra
 In onda su Discord
-Non è quello mostrato
-Saltato
 Discord non riconosce questo ID app.
 gennaio
 febbraio
@@ -271,15 +256,28 @@ Fatto. Puoi chiudere questa pagina e tornare a PresenceLoop.
 Nessuna condizione: può apparire in qualsiasi momento.
 In questo momento: no, è in attesa.
 In questo momento: sì, può apparire.
-In attesa della sua app, dei suoi orari o giorni
 Senza stato personalizzato: {0}
 PresenceLoop {0} è pronto
 Bastano pochi secondi. I tuoi stati restano come sono.
 Aggiorna ora
 Più tardi
 Togli dall'elenco
-Mostralo sempre
-Resta su Discord, accanto agli altri.
-Due stati sono già sempre mostrati.
-Sempre in diretta
-Sempre mostrato
+Acceso
+A turno
+Spento
+Su Discord, accanto agli altri accesi.
+Una sola scheda, condivisa con gli altri.
+Non su Discord. Modificalo con calma.
+In pausa
+Pausa
+Riprendi
+Niente di acceso
+Niente posto: massimo 3
+Ordine casuale
+Mostra solo questo
+Attività
+Quando appare
+Altro
+Aggiungi
+Fai clic sulla scheda per scrivere.
+Indietro

@@ -21,7 +21,6 @@ Hidden while you're away
 Waiting for Discord
 Next
 With {0}
-Click to show
 Empty status
 Press the keys
 None
@@ -56,7 +55,6 @@ Delete
 Close
 Your statuses
 New status
-Auto-switch
 Less time
 Time for each
 More time
@@ -64,14 +62,11 @@ Small picture
 Picture
 Timer
 + add a button
-More options
 Loading...
 Settings
 Version {0}, up to date
 Version {0}, couldn't check for updates
 Version {0}
-Click anything on your card to change it.
-Your friends see it right away.
 Your profile
 Open Discord to see it here
 + timer
@@ -79,8 +74,6 @@ Open Discord to see it here
 {0} each
 This is your only status. Add another one before deleting it.
 Delete "{0}"? This can't be undone.
-Show now
-In the loop
 Rename
 Move up
 Move down
@@ -126,7 +119,6 @@ Which Discord
 Hide when I'm away
 Refresh live text
 Load pictures
-Switch in random order
 What are you doing?
 Pick a picture
 Pick a small picture
@@ -139,18 +131,11 @@ Discord app ID
 + first line
 + second line
 + third line
-Shows the ticked ones, one after the other.
-Your status stays until you change it.
 Done
-Hide
-Show
-Hidden
 Not showing
 Connecting to Discord
 Waiting for Discord to open
 Live on Discord
-Not the one showing
-Skipped
 Discord doesn't recognise this Application ID.
 January
 February
@@ -271,15 +256,28 @@ Done. You can close this page and go back to PresenceLoop.
 No condition: it can show at any time.
 Right now: no, it waits.
 Right now: yes, it can show.
-Waiting for its app, hours or days
 Without a custom status: {0}
 PresenceLoop {0} is ready
 It takes a few seconds. Your statuses stay as they are.
 Update now
 Later
 Remove from the list
-Always show it
-Stays on Discord, next to the others.
-Two statuses are always shown already.
-Always live
-Always shown
+On
+In turn
+Off
+On Discord, next to the others that are on.
+One card, shared with the others in turn.
+Not on Discord. Edit it in peace.
+Paused
+Pause
+Resume
+Nothing is on
+No room: 3 at most
+Random order
+Show only this one
+Activity
+When it shows
+More
+Add
+Click your card to type on it.
+Back

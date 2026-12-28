@@ -436,16 +436,9 @@ pub fn may_show(p: &Profile, running: &[String], l: &Local) -> bool {
     (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
         && moment_match(p.t(F::Hours), p.t(F::Days), l)
 }
-/// The top-most profile whose rules put it ahead of the others now. One that takes turns with the rest and
-/// only has hours or days keeps taking turns; an app that is open always comes first.
-pub fn rule_match(c: &Config, waiting: &[u32]) -> Option<u32> {
-    let turns = |p: &Profile| c.on(T::Rotation) && p.rotate && p.t(F::Programs).is_empty();
-    c.profiles.iter().find(|p| p.has_rules() && !waiting.contains(&p.uid) && !turns(p)).map(|p| p.uid)
-}
-
 /// Next profile in the rotation after `cur`, leaving out those that may not show now.
 pub fn next_in_rotation(c: &Config, cur: u32, shuffle: Option<u64>, waiting: &[u32]) -> Option<u32> {
-    let v: Vec<u32> = c.profiles.iter().filter(|p| p.rotate && !waiting.contains(&p.uid)).map(|p| p.uid).collect();
+    let v: Vec<u32> = c.profiles.iter().filter(|p| p.mode == Mode::Turn && !waiting.contains(&p.uid)).map(|p| p.uid).collect();
     if v.is_empty() {
         return None;
     }
@@ -598,18 +591,14 @@ mod tests {
             assert_eq!(all.has_rules(), d < 6);
         }
         let mut c = Config::default();
-        c.profiles = (1..=4).map(|uid| Profile { uid, rotate: uid > 1, ..Default::default() }).collect();
+        c.profiles = (1..=4).map(|uid| Profile { uid, mode: if uid > 1 { Mode::Turn } else { Mode::On }, ..Default::default() }).collect();
         c.profiles[1].set(F::Programs, "Game, other.exe");
         c.profiles[2].set(F::Days, "Sat");
         let run = vec!["game.exe".to_string()];
         let waiting = |c: &Config, run: &[String], l: &Local| c.profiles.iter().filter(|p| !may_show(p, run, l)).map(|p| p.uid).collect::<Vec<_>>();
-        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), Some(3));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 1))), None);
-        // While switching, a day only decides who takes part; an open app still comes first.
-        c.t[T::Rotation as usize] = true;
-        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), None);
+        assert_eq!(waiting(&c, &run, &at(0, 6)), []);
+        assert_eq!(waiting(&c, &[], &at(0, 6)), [2]);
+        assert_eq!(waiting(&c, &[], &at(0, 1)), [2, 3]);
         assert_eq!(next_in_rotation(&c, 1, None, &[]), Some(2));
         assert_eq!(next_in_rotation(&c, 1, None, &[2, 3]), Some(4));
         assert_eq!(next_in_rotation(&c, 4, None, &[2, 3, 4]), None);

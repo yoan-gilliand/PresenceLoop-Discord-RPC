@@ -73,7 +73,7 @@ pub unsafe extern "C" fn pl_facts(cpu_idle: u64, cpu_total: u64, ram: u32, batte
 /// Decides what to show. Returns the milliseconds until it should be asked again, or -1 for never.
 #[no_mangle]
 pub extern "C" fn pl_evaluate() -> i64 {
-    with(|s| s.tick()).flatten().unwrap_or(-1)
+    with(|s| s.evaluate()).flatten().unwrap_or(-1)
 }
 
 /// Runs a command; see the match for the list. Returns text for the few that answer, otherwise null.
@@ -95,14 +95,15 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
             lang::choose(s.cfg.s[S::Lang as usize]);
             s.save()
         }
-        "switch" => if let Some(t) = [T::Rotation, T::Shuffle, T::Startup, T::StartHidden, T::ShowOnLaunch, T::CloseToTray, T::TopMost, T::Updates, T::Pictures].get(n) { s.flip(*t); s.save() }
+        "switch" => if let Some(t) = [T::Shuffle, T::Startup, T::StartHidden, T::ShowOnLaunch, T::CloseToTray, T::TopMost, T::Updates, T::Pictures].get(n) { s.flip(*t); s.save() }
         "every" => if let Some(t) = parse_span(&text) { s.set_every(t) },
         "everystep" => { let t = step_every(s.rotate_ms() as u64 / 1000, a > 0); s.set_every(t) }
         // The list, by position.
         "select" => s.select_row(n),
-        "show" => s.show_row(n),
-        "member" => s.toggle_member(n),
-        "pin" => s.toggle_pin(n),
+        // When it shows: position * 10 + on, in turn or off, in the order of `MODES`.
+        "mode" => if let Some(m) = MODES.get(n % 10) { s.set_mode(n / 10, *m) },
+        "flip" => s.flip_row(n),
+        "only" => s.show_only(n),
         "move" => s.move_row(n / 1000, n % 1000),
         "duplicate" => s.duplicate(),
         "delete" => s.delete(),
@@ -116,7 +117,6 @@ pub unsafe extern "C" fn pl_do(cmd: *const c_char, a: i64, text: *const c_char) 
             write_profile(&mut out, &s.draft);
             answer = Some(out);
         }
-        "saveshow" => s.save_and_show(),
         "apply" => s.apply(),
         "forget" => { s.cfg.forget_image(&text); s.save() }
         "appname" => if let Some((id, name)) = text.split_once('\n') { s.names.push((id.into(), name.into())) },
@@ -247,7 +247,7 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("selected").raw(s.index(s.sel));
             j.key("status").s(&line);
             j.key("problems").list(s.problems(&v.warnings), |j, p| j.s(&p));
-            j.key("active").raw(s.chosen(s.sel));
+            j.key("mode").raw(MODES.iter().position(|m| *m == s.draft.mode).unwrap_or(2));
             j.key("images").list(&s.cfg.images, |j, i| j.s(i));
             j.key("lines").list(s.draft.lines(), |j, f| j.raw(*f as usize));
             j.key("displays").list(s.draft.display_names(), |j, d| j.s(d));
@@ -269,10 +269,8 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
             j.key("settings").list(s.cfg.s, |j, n| j.raw(n));
             j.key("switches").list(s.cfg.t, |j, b| j.raw(b));
             j.key("every").s(&show_span(s.rotate_ms() as u64 / 1000));
-            j.key("canPin").raw(s.can_pin(s.sel));
-            j.key("members").raw(s.cfg.profiles.iter().filter(|p| p.rotate && !p.pin).count());
             // Progress of the current turn, or -1 when the rotation isn't what decides.
-            j.key("turn").raw(if s.rotating() { 1.0 - ((s.rot_next - c.now_ms) as f64 / s.rotate_ms() as f64).clamp(0.0, 1.0) } else { -1.0 });
+            j.key("turn").raw(if s.rotating() { 1.0 - ((s.turn_next - c.now_ms) as f64 / s.rotate_ms() as f64).clamp(0.0, 1.0) } else { -1.0 });
             j.key("rows").list(0..s.cfg.profiles.len(), |j, n| {
                 if let Some(r) = s.row(n) {
                     let id = s.cfg.profiles[n].uid;
@@ -282,9 +280,8 @@ pub extern "C" fn pl_snapshot() -> *mut c_char {
                         j.key("sub").s(&r.sub);
                         j.key("image").s(&r.image);
                         j.key("app").s(&r.app);
-                        j.key("showing").raw(r.showing);
-                        j.key("member").raw(r.member);
-                        j.key("pinned").raw(r.pinned);
+                        j.key("on").raw(r.mode != Mode::Off);
+                        j.key("live").raw(r.live);
                         j.key("turn").raw(r.turn);
                     });
                 }
@@ -355,7 +352,7 @@ mod tests {
             pl_start(changed);
             run("field", F::AppId as i64, "123456789012345678");
             run("field", F::Details as i64, "Hello \"{ram}\"");
-            run("saveshow", 0, "");
+            run("apply", 0, "");
             pl_evaluate();
             let (mut c, _) = server.accept().unwrap();
             assert_eq!(frame(&mut c), (0, "{\"v\":1,\"client_id\":\"123456789012345678\"}".into()));
@@ -376,84 +373,29 @@ mod tests {
             assert_eq!(op, 1);
             assert!(body.contains(r#""details":"Hello \"42%\"""#), "{body}");
 
-            // A rule on an app name, written the Windows way, takes over.
-            // A new status carries its own application over; clear it to try the built-in one later.
-            run("new", 0, "");
-            run("field", F::Title as i64, "Art");
-            run("field", F::Details as i64, "Modelling");
-            run("field", F::Programs as i64, "blender.exe");
-            run("save", 0, "");
-            assert!(pl_evaluate() > 0);
-            let (_, body) = frame(&mut c);
-            assert!(body.contains("Modelling"), "{body}");
-
-            let j = own(pl_snapshot()).unwrap();
-            let j = json::parse(j.as_bytes()).expect("snapshot is valid JSON");
-            assert_eq!(j.num("selected"), Some(1.0));
-            assert_eq!(j.text("status"), Some("Live on Discord"));
-            assert_eq!((j.text("user"), j.text("app")), (Some("bob"), Some("123456789012345678")));
+            let snap = || json::parse(own(pl_snapshot()).unwrap().as_bytes()).expect("snapshot is valid JSON");
+            let look = |k: &str| snap().text(k).unwrap().to_string();
+            let rows = || match snap().get("rows") {
+                Some(json::Value::Arr(r)) => r.iter().map(|r| r.text("sub").unwrap().to_string()).collect::<Vec<_>>(),
+                _ => panic!("no rows"),
+            };
+            let j = snap();
+            assert_eq!((j.text("status"), j.text("user"), j.text("app")), (Some("Live on Discord"), Some("bob"), Some("123456789012345678")));
             assert_eq!(St::app_id(&Profile::default()), crate::state::BUILT_IN_APP);
             assert!(json::parse(own(pl_options()).unwrap().as_bytes()).is_some());
 
-            // Outside its hours a status is never shown by itself, not even when nothing else is left...
-            let look = |k: &str| json::parse(own(pl_snapshot()).unwrap().as_bytes()).unwrap().text(k).unwrap().to_string();
-            run("hold", 1, "");
-            run("field", F::Programs as i64, "");
-            run("field", F::Hours as i64, "25:00-26:00");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!((look("mayShow"), look("status")), ("Right now: no, it waits.".into(), "Waiting for its app, hours or days".into()));
-            // ...unless the user insists, until the rules change.
-            run("saveshow", 0, "");
-            pl_evaluate();
-            assert_eq!(look("status"), "Live on Discord");
-            run("field", F::Hours as i64, "25:00-26:00, 26:00-27:00");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("status"), "Waiting for its app, hours or days");
-            run("field", F::Hours as i64, "00:00-24:00");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("status"), "Live on Discord");
-            // Every day but today keeps it hidden; today alone lets it show.
-            let today = (sys::local_now().wd as i64 + 6) % 7;
-            run("field", F::Hours as i64, "");
-            for d in (0..7).filter(|d| *d != today) {
-                run("day", d, "");
-            }
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("mayShow"), "Right now: no, it waits.");
-            run("day", today, "");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("mayShow"), "No condition: it can show at any time.");
-            run("day", (today + 1) % 7, "");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!((look("mayShow"), look("status")), ("Right now: yes, it can show.".into(), "Live on Discord".into()));
-            // An app: closed, then open.
-            run("field", F::Programs as i64, "Some App");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("mayShow"), "Right now: no, it waits.");
-            run("field", F::Programs as i64, "Some App, Finder");
-            run("apply", 0, "");
-            pl_evaluate();
-            assert_eq!(look("mayShow"), "Right now: yes, it can show.");
-            assert_eq!(look("memberText"), "Without a custom status: Listening to Modelling");
-
-            // Pinned: it moves to a line of its own, with an application of its own, and the other one takes its place.
-            let rows = || {
-                let j = json::parse(own(pl_snapshot()).unwrap().as_bytes()).unwrap();
-                let Some(json::Value::Arr(r)) = j.get("rows") else { panic!("no rows") };
-                r.iter().map(|r| r.text("sub").unwrap().to_string()).collect::<Vec<_>>()
-            };
-            while rx.try_recv().is_ok() {}
+            // A second status starts switched off. Switched on, it gets a line and an application of its own.
+            run("new", 0, "");
             run("field", F::AppId as i64, "");
-            run("show", 0, "");
-            run("pin", 1, "");
+            run("field", F::Title as i64, "Art");
+            run("field", F::Details as i64, "Modelling");
+            run("field", F::Programs as i64, "blender.exe");
+            run("apply", 0, "");
             pl_evaluate();
+            assert_eq!(rows(), ["Live", "Off"]);
+            run("flip", 1, "");
+            while rx.try_recv().is_ok() {}
+            assert!(pl_evaluate() > 0);
             let (mut c2, _) = server.accept().unwrap();
             let (_, hello) = frame(&mut c2);
             assert!(hello.contains("1587235477000556576"), "{hello}");
@@ -469,54 +411,83 @@ mod tests {
             pl_evaluate();
             let (_, body) = frame(&mut c2);
             assert!(body.contains("Modelling") && body.contains("\"name\":\"PresenceLoop\u{2060}\""), "{body}");
-            assert_eq!(rows(), ["Live", "Always live"]);
-            // "Show" on it changes nothing, and it never takes a turn.
-            run("show", 1, "");
-            run("next", 0, "");
-            pl_evaluate();
-            assert_eq!(rows(), ["Live", "Always live"]);
-            // A copy isn't pinned, a second one can be, a third can't.
-            run("select", 1, "");
+            assert_eq!(rows(), ["Live", "Live"]);
+            assert_eq!(look("memberText"), "Without a custom status: Listening to Modelling");
+
+            // Its rules decide when it may show: hours, days, an app that is open.
+            let check = |f: F, v: &str, answer: &str| {
+                run("field", f as i64, v);
+                run("apply", 0, "");
+                pl_evaluate();
+                assert_eq!(look("mayShow"), answer, "{v}");
+            };
+            let (no, yes) = ("Right now: no, it waits.", "Right now: yes, it can show.");
+            check(F::Programs, "", "No condition: it can show at any time.");
+            check(F::Hours, "25:00-26:00", no);
+            assert_eq!(rows(), ["Live", "25:00-26:00"]);
+            check(F::Hours, "00:00-24:00", yes);
+            check(F::Hours, "", "No condition: it can show at any time.");
+            let today = (sys::local_now().wd as i64 + 6) % 7;
+            run("day", (today + 1) % 7, "");
+            check(F::Hours, "", no);
+            run("day", today, "");
+            check(F::Hours, "", yes);
+            check(F::Days, "", "No condition: it can show at any time.");
+            check(F::Programs, "Some App", no);
+            check(F::Programs, "Some App, Finder", yes);
+            check(F::Programs, "", "No condition: it can show at any time.");
+
+            // Discord shows three at most; the rest waits for room, in the order of the list.
             for _ in 0..2 {
                 run("duplicate", 0, "");
             }
-            assert!(!rows().contains(&"Always shown".to_string()));
-            for n in 0..4 {
-                run("pin", n, "");
+            assert_eq!(rows()[2..], ["Off", "Off"]);
+            run("flip", 2, "");
+            run("flip", 3, "");
+            pl_evaluate();
+            assert_eq!(rows()[3], "No room: 3 at most");
+            // Taking turns: one card for all of them, and "next" moves on.
+            for n in 1..4 {
+                run("mode", n * 10 + 1, "");
             }
-            let saved = std::fs::read_to_string(dir.join("a.ini")).unwrap();
-            assert_eq!(saved.matches("pin=1").count(), 2, "{saved}");
-            for n in [0, 2] {
-                run("pin", n, "");
-            }
-            for n in [3, 2] {
-                run("select", n, "");
+            pl_evaluate();
+            let turns = |n: usize| rows().iter().position(|r| r == "Next") == Some(n);
+            assert!(turns(2), "{:?}", rows());
+            run("next", 0, "");
+            pl_evaluate();
+            assert!(turns(3), "{:?}", rows());
+            // Paused, nothing shows; one alone, the others are off.
+            run("on", 0, "");
+            pl_evaluate();
+            assert_eq!((look("status"), rows()[0].clone()), ("Paused".into(), "Paused".into()));
+            run("only", 0, "");
+            pl_evaluate();
+            assert_eq!(rows()[1..], ["Off", "Off", "Off"]);
+            // Without turns, "next" hands over to the next in the list.
+            run("next", 0, "");
+            assert_eq!((rows()[0].as_str(), rows()[1] == "Off"), ("Off", false));
+            for _ in 0..2 {
+                run("select", 3, "");
                 run("delete", 0, "");
             }
-            run("select", 1, "");
-            // Unpinned, it leaves politely.
-            pl_evaluate();
-            let mut rest = Vec::new();
-            c2.read_to_end(&mut rest).unwrap();
-            assert_eq!(&rest[rest.len() - 10..], &[2, 0, 0, 0, 2, 0, 0, 0, b'{', b'}']);
 
-            run("hold", 0, "");
+            run("select", 0, "");
             run("move", 1000, "");
-            run("member", 0, "");
             assert_eq!(run("import", 0, "x\n<html>"), None);
             assert_eq!(run("import", 0, "Old\n<Preset><Details>a</Details></Preset>").as_deref(), Some("ok"));
             assert_eq!(run("hotkey", 0, "Cmd+Option+K").as_deref(), Some("9 75"));
             let saved = std::fs::read_to_string(dir.join("a.ini")).unwrap();
             assert!(saved.find("title=Art").unwrap() < saved.find("details=Hello").unwrap() && saved.contains("title=Old"));
             // Nonsense must be ignored, not crash.
-            for cmd in ["field", "choice", "global", "setting", "switch", "select", "show", "member", "move", "zzz"] {
+            for cmd in ["field", "choice", "global", "setting", "switch", "select", "mode", "flip", "only", "move", "zzz"] {
                 run(cmd, 99_999, "x");
                 run(cmd, -1, "x");
             }
+            // Every line says goodbye.
             run("quit", 0, "");
             let mut rest = Vec::new();
-            c.read_to_end(&mut rest).unwrap();
-            assert_eq!(&rest[rest.len() - 10..rest.len() - 2], &[2, 0, 0, 0, 2, 0, 0, 0]);
+            c2.read_to_end(&mut rest).unwrap();
+            assert_eq!(&rest[rest.len() - 10..], &[2, 0, 0, 0, 2, 0, 0, 0, b'{', b'}']);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

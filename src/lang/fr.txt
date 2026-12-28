@@ -21,7 +21,6 @@ Masqué pendant votre absence
 En attente de Discord
 Ensuite
 Avec {0}
-Cliquez pour afficher
 Statut vide
 Appuyez sur les touches
 Aucun
@@ -56,7 +55,6 @@ Supprimer
 Fermer
 Vos statuts
 Nouveau statut
-Défilement auto
 Moins longtemps
 Durée de chacun
 Plus longtemps
@@ -64,14 +62,11 @@ Petite image
 Image
 Minuteur
 + ajouter un bouton
-Plus d'options
 Chargement...
 Réglages
 Version {0}, à jour
 Version {0}, impossible de vérifier les mises à jour
 Version {0}
-Cliquez sur votre carte pour changer ce que vous voulez.
-Vos amis le voient tout de suite.
 Votre profil
 Ouvrez Discord pour le voir ici
 + minuteur
@@ -79,8 +74,6 @@ Ouvrez Discord pour le voir ici
 {0} chacun
 C'est votre seul statut. Ajoutez-en un autre avant de le supprimer.
 Supprimer "{0}" ? C'est définitif.
-Afficher maintenant
-Dans le défilement
 Renommer
 Monter
 Descendre
@@ -126,7 +119,6 @@ Quel Discord
 Masquer quand je suis absent
 Actualiser les textes dynamiques
 Charger les images
-Défiler dans le désordre
 Que faites-vous ?
 Choisir une image
 Choisir une petite image
@@ -139,18 +131,11 @@ ID d'app Discord
 + première ligne
 + deuxième ligne
 + troisième ligne
-Affiche les statuts cochés, l'un après l'autre.
-Votre statut reste jusqu'à ce que vous en changiez.
 Terminé
-Masquer
-Afficher
-Masqué
 Pas affiché
 Connexion à Discord
 En attente de l'ouverture de Discord
 En direct sur Discord
-Ce n'est pas celui affiché
-Ignoré
 Discord ne reconnaît pas cet identifiant d'application.
 janvier
 février
@@ -271,15 +256,28 @@ C'est fait. Vous pouvez fermer cette page et revenir à PresenceLoop.
 Aucune condition : il peut s'afficher à tout moment.
 En ce moment : non, il attend.
 En ce moment : oui, il peut s'afficher.
-Attend son app, ses heures ou ses jours
 Sans statut personnalisé : {0}
 PresenceLoop {0} est prêt
 Cela prend quelques secondes. Vos statuts restent tels quels.
 Mettre à jour
 Plus tard
 Retirer de la liste
-Toujours l'afficher
-Reste sur Discord, à côté des autres.
-Deux statuts sont déjà toujours affichés.
-Toujours en direct
-Toujours affiché
+Allumé
+À son tour
+Éteint
+Sur Discord, à côté des autres allumés.
+Une seule carte, partagée avec les autres.
+Pas sur Discord. Modifiez-le tranquillement.
+En pause
+Pause
+Reprendre
+Rien d'allumé
+Plus de place : 3 maximum
+Ordre aléatoire
+Afficher seulement celui-ci
+Activité
+Quand il s'affiche
+Plus
+Ajouter
+Cliquez sur votre carte pour écrire dessus.
+Retour

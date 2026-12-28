@@ -1,7 +1,8 @@
 //! The window, the tray icon, and the glue between them and the rest.
 //!
-//! The window shows the user's Discord profile. Clicking a part of the card opens a bubble next to it
-//! with everything about that part, and changes go to Discord by themselves.
+//! On the left the statuses, each with a switch. In the middle the selected one the way Discord shows it.
+//! On the right everything that can be set, with its present value. Clicking there or on a part of the card
+//! opens a bubble about it, and changes go to Discord by themselves.
 //!
 //! `scene` lists every control that should exist right now; `layout` makes the real windows match it.
 //! They are standard buttons and text boxes with our own drawing, so Tab, Enter and screen readers work.
@@ -37,15 +38,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 /// Identifies a control and says what it does.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum A {
-    // The list of statuses and the automatic switching.
-    List, New, Loop, Less, Every, Longer,
-    // Around the card.
-    Settings, Power, Extra, Update, Later,
+    // The list of statuses, and Discord as a whole.
+    List, New, Power, Settings, Update, Later,
+    // About the selected status: when it shows, how long a turn lasts, and what opens a bubble.
+    Show(u8), Less, Every, Longer, Open(Bub),
     // On the card: these open a bubble.
     Banner, Verb, Big, Small, Line(u8), Timer, Btn(u8),
     // In a bubble.
     Close, Pic(u8), PicPage(bool), RemovePic, Symbol(u8), Live, Kind(u8), Time(u8), Preset(u16), Text(F), Date(D),
-    Pin, Program, Hours(bool), Day(u8), Shown, Login, BannerLink, Duplicate, Delete,
+    Program, Hours(bool), Day(u8), Shown, Login, BannerLink, Duplicate, Delete,
     // Settings.
     Toggle(T), Set(S), Idle, Refresh, Key(G), Import, Folder,
     /// Text that is only drawn.
@@ -56,7 +57,7 @@ enum D { Start, End, From, To }
 
 /// Which bubble is open, if any.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Bub { No, Banner, Verb, Big, Small, Line(u8), Timer, Btn, Extra }
+enum Bub { No, Banner, Verb, Big, Small, Line(u8), Timer, Btn, When, Extra }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Y {
@@ -85,7 +86,7 @@ const SIDE: i32 = 233;
 const CX: i32 = SIDE + 34;
 const CY: i32 = 21;
 const CW: i32 = 377;
-const CH: i32 = 513;
+const CH: i32 = 568;
 /// The activity inside the profile card.
 const AX: i32 = CX + 13;
 const AY: i32 = CY + 152;
@@ -103,8 +104,9 @@ const REFRESH: [u32; 5] = [15, 30, 60, 120, 300];
 #[derive(Clone, Copy)]
 struct Ui { page: bool, bub: Bub, pics: usize, rec: Option<G>, later: bool }
 
-fn loop_height(s: &St) -> i32 {
-    if s.cfg.on(T::Rotation) { 144 } else { 98 }
+/// The box at the bottom of the sidebar.
+fn foot_height() -> i32 {
+    if update_label().is_some() { 131 } else { 89 }
 }
 /// Top of the timer, which follows the last line of text.
 fn timer_y(s: &St) -> i32 {
@@ -150,7 +152,7 @@ fn groups(s: &St, ui: &Ui) -> [Vec<(&'static str, Vec<(A, &'static str, String)>
             ("Discord", vec![(A::Set(S::Pipe), "Which Discord", set(S::Pipe)),
                 (A::Idle, "Hide when I'm away", if minutes == 0 { t("Never").into() } else { tf("After {0} min", &[&minutes.to_string()]) }),
                 (A::Refresh, "Refresh live text", tf("Every {0} s", &[&(s.refresh_ms() / 1000).to_string()])),
-                sw(T::Pictures, "Load pictures"), sw(T::Shuffle, "Switch in random order")]),
+                sw(T::Pictures, "Load pictures")]),
         ],
     ]
 }
@@ -289,13 +291,9 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             y += 39;
             "Buttons"
         }
-        Bub::Extra => {
+        Bub::When => {
             let d = &s.draft;
-            let view = live::build(d, &s.ctx(d.uid));
-            v.push(node(A::Pin, ix - 5, y - 8, iw + 10, 34, Y::Switch(d.pin), t("Always show it")));
-            v.push(node(A::Label, ix, y + 24, iw, 21, small, pin_text(s)));
-            y += PIN_ROW;
-            v.push(node(A::Label, ix, y - 5, iw, 21, Y::Label { bold: true, dim: false, wrap: false }, t("Only show it")));
+            v.push(node(A::Label, ix, y - 5, iw, 21, small, t("Only show it")));
             y += 21;
             let right = |a: A, y: i32, text: &str| node(a, ix + 140, y, iw - 140, 34, Y::Box, text);
             v.push(node(A::Label, ix, y, 137, 34, plain, t("With this app")));
@@ -320,7 +318,13 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             }
             y += 36;
             v.push(node(A::Label, ix, y, iw, 21, small, s.may_show_text()));
-            y += 34;
+            y += 26;
+            "When it shows"
+        }
+        Bub::Extra => {
+            let d = &s.draft;
+            let view = live::build(d, &s.ctx(d.uid));
+            let right = |a: A, y: i32, text: &str| node(a, ix + 140, y, iw - 140, 34, Y::Box, text);
             for (l, a) in [("Under your name", A::Shown), ("Group size", A::Label), ("Name in the list", A::Text(F::Title)), ("Discord app ID", A::Text(F::AppId))] {
                 if a == A::Label && d.c[0] != 0 {
                     continue; // only "Playing" shows a group
@@ -345,16 +349,11 @@ fn bubble(s: &St, ui: &Ui) -> (&'static str, Vec<Node>, i32) {
             v.push(node(A::Duplicate, ix, y, 128, 34, Y::Box, t("Duplicate")));
             v.push(node(A::Delete, ix + 136, y, 128, 34, Y::Box, t("Delete")));
             y += 39;
-            "More options"
+            "More"
         }
     };
     v.push(node(A::Close, BX + BW - 42, 11, 34, 34, Y::Icon(Icon::Close), t("Close")));
     (title, v, y + 5)
-}
-/// Height of the part about always showing a status, in "More options".
-const PIN_ROW: i32 = 63;
-fn pin_text(s: &St) -> &'static str {
-    t(if s.can_pin(s.sel) { "Stays on Discord, next to the others." } else { "Two statuses are always shown already." })
 }
 /// Pictures to offer: those used before, then those uploaded to the Discord application.
 fn gallery(s: &St) -> Vec<String> {
@@ -372,35 +371,57 @@ fn target(s: &St, b: Bub) -> i32 {
         Bub::Line(n) => AY + 55 + n as i32 * 27,
         Bub::Timer => timer_y(s) + 14,
         Bub::Btn => AY + 173 + 17 + (buttons(s).len() as i32 - 1).max(0) * 21,
-        _ => CY + CH + 38,
+        _ => 0,
     }
 }
 fn bubble_top(s: &St, ui: &Ui, h: i32) -> i32 {
-    (target(s, ui.bub) - 97).min(H - 13 - h).max(63)
+    (target(s, ui.bub) - 97).min(H - 13 - h).max(CY)
+}
+
+/// Top of the box that says when the selected status shows.
+const SY: i32 = 63;
+/// The three states, in the order of `MODES`, and what they mean.
+const MODE_TEXTS: [(&str, &str); 3] = [("On", "On Discord, next to the others that are on."), ("In turn", "One card, shared with the others in turn."), ("Off", "Not on Discord. Edit it in peace.")];
+fn mode_height(s: &St) -> i32 {
+    if s.draft.mode == Mode::Turn { 165 } else { 81 }
+}
+/// Everything that can be set about a status, with its present value.
+fn overview(s: &St) -> Vec<(Bub, &'static str, String)> {
+    let d = &s.draft;
+    let or = |v: String, none: &str| if v.is_empty() { t(none).to_string() } else { v };
+    let file = |f: F| or(d.t(f).split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string(), "None");
+    let days: Vec<&str> = live::day_set(d.t(F::Days)).iter().zip(WEEK).filter(|x| *x.0).map(|x| t(&x.1[..3])).collect();
+    let days = if days.len() == 7 { String::new() } else { days.join(" ") };
+    let when = [d.t(F::Programs).to_string(), d.t(F::Hours).to_string(), days].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+    vec![
+        (Bub::Verb, "Activity", t(TYPES[d.c[0]]).to_string()),
+        (Bub::Big, "Picture", file(F::LargeKey)),
+        (Bub::Small, "Small picture", file(F::SmallKey)),
+        (Bub::Timer, "Timer", t(TIMES[d.c[2]]).to_string()),
+        (Bub::Btn, "Buttons", or(buttons(s).join(", "), "None")),
+        (Bub::When, "When it shows", or(when, "Any time")),
+        (Bub::Extra, "More", String::new()),
+    ]
 }
 
 /// Every control that should be there now, in the order Tab visits them.
 fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
     let mut v: Vec<Node> = Vec::new();
     let mut add = |a: A, x: i32, y: i32, w: i32, h: i32, style: Y, text: &str| v.push(Node { a, x, y, w, h, style, text: text.into(), value: String::new() });
-    let lh = loop_height(s);
-    let ly = H - 13 - lh;
-    let list = (s.cfg.profiles.len() as i32 * ROW).min((ly - 21 - 55) / ROW * ROW);
+    let fy = H - 13 - foot_height();
+    let list = (s.cfg.profiles.len() as i32 * ROW).min((fy - 21 - 55) / ROW * ROW);
     add(A::List, 13, 21, 207, list, Y::List, t("Your statuses"));
     add(A::New, 13, 21 + list, 207, 42, Y::Text, t("New status"));
-    add(A::Loop, 26, ly + 13, 184, 26, Y::Switch(s.cfg.on(T::Rotation)), t("Auto-switch"));
-    if s.cfg.on(T::Rotation) {
-        add(A::Less, 26, ly + 97, 34, 34, Y::Icon(Icon::Minus), t("Less time"));
-        add(A::Every, 60, ly + 97, 113, 34, Y::Edit, t("Time for each"));
-        add(A::Longer, 173, ly + 97, 34, 34, Y::Icon(Icon::Plus), t("More time"));
-    }
-    let label = t(if ui.page { "Done" } else { "Settings" });
-    let sw = wide(label) + 47;
-    add(A::Settings, W - 21 - sw, 21, sw, 34, Y::Box, label);
-    // An update stays in sight, next to the settings, until it is installed.
+    // An update stays in sight until it is installed.
     if let Some(l) = update_label() {
-        let uw = wide(&l) + 34;
-        add(A::Update, W - 21 - sw - 8 - uw, 21, uw, 34, Y::Main, &l);
+        add(A::Update, 26, fy + 84, 181, 34, Y::Main, &l);
+    }
+    add(A::Power, 26, fy + 42, if ui.page { 181 } else { 139 }, 34, if s.on { Y::Box } else { Y::Main }, t(if s.on { "Pause" } else { "Resume" }));
+    if ui.page {
+        let dw = wide(t("Done")) + 34;
+        add(A::Settings, W - 21 - dw, 21, dw, 34, Y::Main, t("Done"));
+    } else {
+        add(A::Settings, 173, fy + 42, 34, 34, Y::Icon(Icon::Sliders), t("Settings"));
     }
     if ui.page {
         for (x, y, _, _, rows) in group_boxes(s, ui) {
@@ -425,16 +446,24 @@ fn scene(s: &St, ui: &Ui, wide: &dyn Fn(&str) -> i32) -> Vec<Node> {
     for i in 0..b.len().max(1) {
         add(A::Btn(i as u8), AX + 13, AY + 173 + i as i32 * 42, AW - 26, 34, Y::Box, b.get(i).map_or(t("+ add a button"), |b| b));
     }
-    let showing = s.chosen(s.sel);
-    let (p, x) = (t(if showing { "Hide" } else { "Show" }), t("More options"));
-    let (pw, xw) = (wide(p) + 26, wide(x) + 26);
-    let right = CX + CW;
-    add(A::Extra, right - pw - 8 - xw, CY + CH + 21, xw, 34, Y::Box, x);
-    add(A::Power, right - pw, CY + CH + 21, pw, 34, if showing { Y::Box } else { Y::Main }, p);
     if ui.bub != Bub::No {
         let (_, nodes, h) = bubble(s, ui);
         let top = bubble_top(s, ui, h);
         v.extend(nodes.into_iter().map(|n| Node { y: n.y + top, ..n }));
+        return v;
+    }
+    for (i, m) in MODES.iter().enumerate() {
+        add(A::Show(i as u8), BX + 8 + i as i32 * 92, SY + 8, 90, 34, Y::Choice(s.draft.mode == *m), t(MODE_TEXTS[i].0));
+    }
+    if s.draft.mode == Mode::Turn {
+        add(A::Less, BX + 13, SY + 86, 34, 34, Y::Icon(Icon::Minus), t("Less time"));
+        add(A::Every, BX + 47, SY + 86, BW - 94, 34, Y::Edit, t("Time for each"));
+        add(A::Longer, BX + BW - 47, SY + 86, 34, 34, Y::Icon(Icon::Plus), t("More time"));
+        add(A::Toggle(T::Shuffle), BX + 8, SY + 124, BW - 16, GROUP_ROW, Y::Switch(s.cfg.on(T::Shuffle)), t("Random order"));
+    }
+    let y = SY + mode_height(s) + 13 + 8;
+    for (i, (b, label, value)) in overview(s).into_iter().enumerate() {
+        v.push(Node { a: A::Open(b), x: BX + 8, y: y + i as i32 * GROUP_ROW, w: BW - 16, h: GROUP_ROW, style: Y::Value, text: t(label).into(), value });
     }
     v
 }
@@ -538,12 +567,18 @@ fn accent_ink(p: &Pal) -> u32 {
 }
 /// Is this control part of the bubble?
 fn in_bubble(n: &Node) -> bool {
-    n.x >= BX && !matches!(n.a, A::Settings | A::Update) && !ui().page
+    n.x >= BX && ui().bub != Bub::No && !ui().page
+}
+/// The box at the bottom of the sidebar.
+fn foot(p: &Pal) -> u32 {
+    if p.dark { 0x1C1C1C } else { p.panel }
 }
 fn behind(n: &Node, p: &Pal) -> u32 {
     match n.a {
         A::List | A::New => p.side,
-        A::Loop | A::Less | A::Every | A::Longer => if p.dark { 0x1C1C1C } else { p.panel },
+        A::Power | A::Update => foot(p),
+        A::Settings if !ui().page => foot(p),
+        A::Show(_) | A::Open(_) | A::Less | A::Every | A::Longer => p.panel,
         A::Banner => p.panel,
         A::Verb | A::Small | A::Big | A::Line(_) | A::Timer | A::Btn(_) => p.card,
         A::Toggle(_) | A::Set(_) | A::Idle | A::Refresh | A::Key(_) | A::Import | A::Folder => p.panel,
@@ -618,14 +653,15 @@ fn paint(h: HWND) {
     let focus = unsafe { GetFocus() };
     let p = PAL.with(|p| p.get());
     let ui = ui();
-    struct Seen { line: (String, Tone), problems: Vec<String>, end: i32, lh: i32, loop_on: bool, groups: Vec<(i32, i32, i32, &'static str)>, bubble: Option<(&'static str, i32, i32, i32)> }
+    struct Seen { line: (String, Tone), problems: Vec<String>, end: i32, title: String, mode: usize, mode_h: i32, rows: i32, groups: Vec<(i32, i32, i32, &'static str)>, bubble: Option<(&'static str, i32, i32, i32)> }
     let Some(v) = st(|s| {
         let view = live::build(&s.draft, &s.ctx(s.draft.uid));
         let b = (ui.bub != Bub::No && !ui.page).then(|| {
             let (title, _, h) = bubble(s, &ui);
             (title, bubble_top(s, &ui, h), h, target(s, ui.bub))
         });
-        Seen { line: s.status_line(), problems: s.problems(&view.warnings), end: card_end(s), lh: loop_height(s), loop_on: s.cfg.on(T::Rotation),
+        Seen { line: s.status_line(), problems: s.problems(&view.warnings), end: card_end(s), title: s.draft.title().to_string(), mode_h: mode_height(s), rows: overview(s).len() as i32,
+            mode: MODES.iter().position(|m| *m == s.draft.mode).unwrap_or(2),
             groups: if ui.page { group_boxes(s, &ui).into_iter().map(|g| (g.0, g.1, g.2, g.3)).collect() } else { vec![] }, bubble: b }
     }) else {
         // SAFETY: tells Windows the area is handled, so it doesn't ask again in a loop.
@@ -648,13 +684,11 @@ fn paint(h: HWND) {
                 return;
             }
             c.fill(rc(0, 0, SIDE, H + 50), p.side);
-            let ly = H - 13 - v.lh;
-            c.round(rc(13, ly, 207, v.lh), 13.0 * u, if p.dark { 0x1C1C1C } else { p.panel });
-            let about = t(if v.loop_on { "Shows the ticked ones, one after the other." } else { "Your status stays until you change it." });
-            text(c.dc, about, rc(26, ly + 45, 181, 40), SMALL, p.dim, DT_WORDBREAK);
-            if v.loop_on {
-                c.round(rc(26, ly + 97, 181, 34), 8.0 * u, p.card);
-            }
+            let fy = H - 13 - foot_height();
+            c.round(rc(13, fy, 207, foot_height()), 13.0 * u, foot(&p));
+            let dot = match v.line.1 { Tone::Off => p.line, Tone::Good => p.accent, Tone::Wait => AMBER, Tone::Bad => RED };
+            c.dot(30.0 * u, (fy + 25) as f32 * u, 4.0 * u, dot);
+            text(c.dc, &v.line.0, rc(42, fy + 8, 170, 34), SMALL, p.text, LINE);
             if ui.page {
                 text(c.dc, t("Settings"), rc(SIDE + 21, 21, 300, 34), BIG, p.text, LINE);
                 for (x, y, gh, title) in &v.groups {
@@ -668,21 +702,24 @@ fn paint(h: HWND) {
                 };
                 text(c.dc, &state, rc(SIDE + 34, H - 47, 400, 34), SMALL, p.dim, LINE);
             } else {
-                draw_profile(&mut c, &p, v.end, &v.line, &v.problems);
+                draw_profile(&mut c, &p, v.end, &v.problems);
                 if let Some((title, top, bh, at)) = v.bubble {
                     // The pointer: a square on its corner, half hidden by the bubble.
                     let r = 11.0 * u;
                     let (x, y) = (px(BX) as f32, px(at) as f32);
-                    c.diamond(x + 2.0 * u, y, r, PAPER.bg);
+                    if at > 0 {
+                        c.diamond(x + 2.0 * u, y, r, PAPER.bg);
+                    }
                     c.round(rc(BX, top, BW, bh), 13.0 * u, PAPER.bg);
                     text(c.dc, t(title), rc(BX + 13, top + 11, BW - 60, 34), TITLE, PAPER.text, LINE);
-                    if ui.bub == Bub::Extra {
-                        c.fill(rc(BX + 13, top + 55 + PIN_ROW - 12, BW - 26, 1), PAPER.hover);
-                        c.fill(rc(BX + 13, top + 55 + PIN_ROW + 21 + 39 + 42 + 36 + 26, BW - 26, 1), PAPER.hover);
-                    }
                 } else {
-                    text(c.dc, t("Click anything on your card to change it."), rc(BX + 13, 233, 250, 89), BIG, p.text, DT_WORDBREAK);
-                    text(c.dc, t("Your friends see it right away."), rc(BX + 13, 330, 250, 55), BODY, p.dim, DT_WORDBREAK);
+                    text(c.dc, &v.title, rc(BX + 13, CY, BW - 26, 34), TITLE, p.text, LINE);
+                    c.round(rc(BX, SY, BW, v.mode_h), 13.0 * u, p.panel);
+                    text(c.dc, t(MODE_TEXTS[v.mode].1), rc(BX + 13, SY + 46, BW - 26, 34), SMALL, p.dim, DT_WORDBREAK);
+                    if v.mode == 1 {
+                        c.round(rc(BX + 13, SY + 86, BW - 26, 34), 8.0 * u, p.card);
+                    }
+                    c.round(rc(BX, SY + v.mode_h + 13, BW, v.rows * GROUP_ROW + 16), 13.0 * u, p.panel);
                 }
             }
             NODES.with(|n| for n in n.borrow().iter() {
@@ -708,7 +745,7 @@ fn paint(h: HWND) {
     }
 }
 
-fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), problems: &[String]) {
+fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, problems: &[String]) {
     let u = unit();
     let user = rpc::user();
     c.round(rc(CX, CY, CW, CH), 13.0 * u, p.panel);
@@ -718,7 +755,8 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
     text(c.dc, sub, rc(CX + 118, CY + 119, CW - 131, 21), SMALL, p.dim, LINE);
     c.round(rc(AX, AY, AW, end - AY), 8.0 * u, p.card);
 
-    let limit = px(CY + CH - 8);
+    text(c.dc, t("Click your card to type on it."), rc(AX, CY + CH - 42, AW, 34), SMALL, p.dim, LINE | DT_CENTER);
+    let limit = px(CY + CH - 42);
     let mut ny = px(end + 13);
     for m in problems {
         let r = RECT { left: px(AX + 13), right: px(AX + AW), top: ny, bottom: limit };
@@ -730,13 +768,6 @@ fn draw_profile(c: &mut Canvas, p: &Pal, end: i32, line: &(String, Tone), proble
         text(c.dc, m, r, SMALL, p.text, DT_WORDBREAK);
         ny += mh + px(8);
     }
-    let dot = match line.1 { Tone::Off => p.line, Tone::Good => p.accent, Tone::Wait => AMBER, Tone::Bad => RED };
-    let y = CY + CH + 21;
-    c.dot((CX + 4) as f32 * u, (y + 17) as f32 * u, 4.0 * u, dot);
-    let room = node(A::Extra).map_or(150, |n| n.x - CX - 24);
-    let area = rc(CX + 16, y, room, 34);
-    let th = measure(c.dc, &line.0, area, SMALL, DT_WORDBREAK).1;
-    text(c.dc, &line.0, RECT { top: area.top + ((area.bottom - area.top) - th).max(0) / 2, bottom: area.bottom + px(8), ..area }, SMALL, p.text, DT_WORDBREAK);
 }
 
 /// The profile picture and the ornament around it. It lies over the edge of the banner, which is a window of
@@ -829,10 +860,10 @@ fn draw_row(c: &mut Canvas, r: RECT, n: usize, selected: bool, focused: bool, p:
     let u = unit();
     let Some(Some((row, turn))) = st(|s| {
         // How far the current turn has got, from 0 to 1.
-        let turn = (s.rotating() && !s.hold).then(|| 1.0 - ((s.rot_next - sys::now_ms()) as f32 / s.rotate_ms() as f32).clamp(0.0, 1.0));
+        let turn = (s.rotating() && !(s.hold && s.sel == s.turn)).then(|| 1.0 - ((s.turn_next - sys::now_ms()) as f32 / s.rotate_ms() as f32).clamp(0.0, 1.0));
         s.row(n).map(|r| (r, turn))
     }) else { return };
-    let (hot, on_box) = ROWHOT.with(|h| h.get());
+    let (hot, on_switch) = ROWHOT.with(|h| h.get());
     let hot = hot == n as i32;
     let drag = DRAG.with(|d| d.get()).filter(|d| d.on);
     let area = RECT { bottom: r.bottom - px(3), ..r };
@@ -841,25 +872,24 @@ fn draw_row(c: &mut Canvas, r: RECT, n: usize, selected: bool, focused: bool, p:
     if back != p.side {
         c.boxed(area, 13.0 * u, back, if focused { p.text } else { back }, 1.6 * u);
     }
-    let bar = turn.filter(|_| row.showing && row.turn);
+    let bar = turn.filter(|_| row.live && row.turn);
     let lift = if bar.is_some() { px(2) } else { 0 };
     let pr = RECT { left: r.left + px(8), right: r.left + px(8 + 42), top: mid - px(21) - lift, bottom: mid + px(21) - lift };
     if row.image.is_empty() {
-        c.round(pr, 8.0 * u, p.card);
+        c.round(pr, 8.0 * u, if selected { p.hover } else { p.card });
+        let first: String = row.title.chars().take(1).collect::<String>().to_uppercase();
+        text(c.dc, &first, pr, BOLD, p.dim, LINE | DT_CENTER);
     } else {
         draw_picture(c, pr, 8.0 * u, &row.app, &row.image, p, false);
     }
-    if row.rotation {
-        let b = RECT { left: r.right - px(8 + 21), right: r.right - px(8 + 3), top: mid - px(9) - lift, bottom: mid + px(9) - lift };
-        let edge = if row.member { p.text } else if hot && on_box { p.text } else { p.line };
-        c.boxed(b, 5.0 * u, if row.member { p.text } else { back }, edge, 1.8 * u);
-        if row.member {
-            c.icon(Icon::Check, (b.left + b.right) as f32 / 2.0, (b.top + b.bottom) as f32 / 2.0, u * 1.1, p.bg);
-        }
-    }
-    let tr = RECT { left: pr.right + px(11), right: r.right - px(if row.rotation { 37 } else { 8 }), top: mid - px(21) - lift, bottom: mid - lift };
+    let (on, right) = (row.mode != Mode::Off, r.right - px(8));
+    let sw = RECT { left: right - px(30), right, top: mid - px(9) - lift, bottom: mid + px(9) - lift };
+    let back = if on { p.accent } else if hot && on_switch { p.dim } else { p.line };
+    c.round(sw, 9.0 * u, back);
+    c.dot(if on { right as f32 - 9.0 * u } else { sw.left as f32 + 9.0 * u }, (sw.top + sw.bottom) as f32 / 2.0, 6.0 * u, if on { on_colour(p.accent) } else { p.bg });
+    let tr = RECT { left: pr.right + px(11), right: r.right - px(44), top: mid - px(21) - lift, bottom: mid - lift };
     text(c.dc, &row.title, tr, if selected { BOLD } else { BODY }, p.text, DT_SINGLELINE | DT_BOTTOM);
-    text(c.dc, &row.sub, RECT { top: mid + px(2) - lift, bottom: mid + px(20) - lift, ..tr }, SMALL, if row.showing { accent_ink(p) } else { p.dim }, DT_SINGLELINE);
+    text(c.dc, &row.sub, RECT { top: mid + px(2) - lift, bottom: mid + px(20) - lift, ..tr }, SMALL, if row.live { accent_ink(p) } else { p.dim }, DT_SINGLELINE);
     if let Some(v) = bar {
         let b = RECT { left: r.left + px(8), right: r.right - px(8), top: area.bottom - px(6), bottom: area.bottom - px(3) };
         c.round(b, 2.0 * u, p.hover);
@@ -919,23 +949,20 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
         }
         Y::Box | Y::Main => {
             let main = n.style == Y::Main;
-            let open = matches!((a, ui().bub), (A::Btn(_), Bub::Btn) | (A::Extra, Bub::Extra));
+            let open = matches!((a, ui().bub), (A::Btn(_), Bub::Btn));
             let base = if main { p.text } else if back == p.card { p.hover } else { p.card };
             let inside = if main { base } else if lit || open { p.line } else { base };
             let ink = if main { p.bg } else if inside == p.line && !p.dark { 0xFFFFFF } else { p.text };
             c.boxed(r, 8.0 * u, inside, if focused { p.accent } else { inside }, 2.0 * u);
-            let mut tr = inset(8);
-            if a == A::Settings {
-                c.icon(Icon::Sliders, r.left as f32 + 19.0 * u, cy, u, ink);
-                tr = RECT { left: r.left + px(34), ..r };
-            }
+            let tr = inset(8);
             let dim = matches!(a, A::Btn(_)) && st(|s| buttons(s).is_empty()).unwrap_or(false);
-            text(c.dc, &n.text, tr, if main { BOLD } else { BODY }, if dim && p.dark { p.dim } else { ink }, LINE | if a == A::Settings { 0 } else { DT_CENTER });
+            text(c.dc, &n.text, tr, if main { BOLD } else { BODY }, if dim && p.dark { p.dim } else { ink }, LINE | DT_CENTER);
         }
         Y::Choice(on) => {
             let inside = if on { p.text } else if lit { p.hover } else { back };
             c.boxed(r, 8.0 * u, inside, edge(inside), 1.6 * u);
-            text(c.dc, &n.text, inset(13), BODY, if on { p.bg } else { p.text }, LINE);
+            let mode = matches!(a, A::Show(_));
+            text(c.dc, &n.text, inset(if mode { 3 } else { 13 }), BODY, if on { p.bg } else { p.text }, LINE | if mode { DT_CENTER } else { 0 });
         }
         Y::Day(on) => {
             c.dot(cx, cy, 17.0 * u, if focused { p.dim } else if on { p.text } else if lit { p.hover } else { p.card });
@@ -946,18 +973,22 @@ fn draw_item(d: &DRAWITEMSTRUCT) {
             text(c.dc, &first, r, BODY, if on { p.bg } else { p.text }, LINE | DT_CENTER);
         }
         Y::Switch(on) => {
-            let row = a != A::Loop;
-            if row && lit {
+            if lit {
                 c.round(r, 8.0 * u, p.card);
             }
-            let pad = if row { 5 } else { 0 };
-            text(c.dc, &n.text, RECT { left: r.left + px(pad), right: r.right - px(47), ..r }, if row { BODY } else { BOLD }, p.text, LINE);
+            let pad = 5;
+            text(c.dc, &n.text, RECT { left: r.left + px(pad), right: r.right - px(47), ..r }, BODY, p.text, LINE);
             let right = r.right - px(pad + 3);
             if focused {
                 let ring = RECT { left: right - px(37), right: right + px(3), top: mid - px(13), bottom: mid + px(13) };
                 c.boxed(ring, 13.0 * u, back, p.text, 1.6 * u);
             }
             draw_switch(c, right, mid, on, &p);
+        }
+        Y::Value if n.value.is_empty() => {
+            c.round(r, 8.0 * u, if lit { p.card } else { back });
+            text(c.dc, &n.text, inset(5), BODY, p.text, LINE);
+            c.icon(Icon::Right, r.right as f32 - 16.0 * u, cy, u, p.dim);
         }
         Y::Value => {
             if lit {
@@ -1304,20 +1335,18 @@ fn select_row(n: usize) {
     layout();
     evaluate();
 }
-fn show_row(n: usize) {
-    select_row(n);
-    st(|s| s.show_row(n));
+fn set_mode(n: usize, m: Mode) {
+    st(|s| s.set_mode(n, m));
     evaluate();
     layout();
 }
-fn toggle_member(n: usize) {
-    st(|s| s.toggle_member(n));
-    evaluate();
-}
-fn toggle_pin(n: usize) {
-    st(|s| s.toggle_pin(n));
+fn flip_row(n: usize) {
+    st(|s| s.flip_row(n));
     evaluate();
     layout();
+}
+fn selected() -> usize {
+    st(|s| s.index(s.sel)).unwrap_or(0)
 }
 fn move_row(from: usize, to: usize) {
     st(|s| s.move_row(from, to));
@@ -1364,18 +1393,17 @@ fn import_dialog() {
     }
 }
 fn row_menu(at: Option<HWND>) {
-    let Some((i, n, member, pin, room, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.rotate, s.draft.pin, s.can_pin(s.sel), s.draft.title().to_string())) else { return };
-    let mut items = vec![item(t("Show now"), 1), Item { checked: member, ..item(t("In the loop"), 2) },
-        Item { checked: pin, off: !pin && !room, ..item(t("Always show it"), 9) }, item("", 0), item(&format!("{}\tF2", t("Rename")), 3),
-        item(&format!("{}\tCtrl+D", t("Duplicate")), 4), item(&format!("{}\tAlt+Up", t("Move up")), 5), item(&format!("{}\tAlt+Down", t("Move down")), 6), item(t("Export..."), 7),
-        item("", 0), item(&format!("{}\tDel", t("Delete")), 8)];
-    items[1].off = pin;
-    items[6].off = i == 0;
-    items[7].off = i + 1 >= n;
-    items[10].off = n < 2;
+    let Some((i, n, mode, title)) = st(|s| (s.index(s.sel), s.cfg.profiles.len(), s.draft.mode, s.draft.title().to_string())) else { return };
+    let mut items: Vec<Item> = MODES.iter().zip(MODE_TEXTS).enumerate().map(|(k, (m, x))| Item { checked: mode == *m, ..item(t(x.0), 10 + k) }).collect();
+    let more = [("Show only this one", "", 1, true), ("", "", 0, true), ("Rename", "\tF2", 3, true), ("Duplicate", "\tCtrl+D", 4, true), ("Move up", "\tAlt+Up", 5, i > 0),
+        ("Move down", "\tAlt+Down", 6, i + 1 < n), ("Export...", "", 7, true), ("", "", 0, true), ("Delete", "\tDel", 8, n > 1)];
+    items.extend(more.iter().map(|(x, key, id, on)| Item { off: !on, ..item(&if x.is_empty() { String::new() } else { format!("{}{key}", t(x)) }, *id) }));
     match menu(&items, at) {
-        Some(1) => show_row(i),
-        Some(2) => toggle_member(i),
+        Some(1) => {
+            st(|s| s.show_only(i));
+            evaluate();
+            layout();
+        }
         Some(3) => rename(),
         Some(4) => duplicate(),
         Some(5) => move_row(i, i - 1),
@@ -1390,7 +1418,7 @@ fn row_menu(at: Option<HWND>) {
             }
         }
         Some(8) => delete_selected(),
-        Some(9) => toggle_pin(i),
+        Some(k) if k >= 10 => set_mode(i, MODES[(k - 10) % 3]),
         _ => {}
     }
 }
@@ -1406,7 +1434,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
     let count = || SendMessageW(h, LB_GETCOUNT, 0, 0).max(0) as i32;
     let row_h = || (SendMessageW(h, LB_GETITEMHEIGHT, 0, 0) as i32).max(1);
     let top = || SendMessageW(h, LB_GETTOPINDEX, 0, 0) as i32;
-    // The row under the mouse, and whether it is over the tick box.
+    // The row under the mouse, and whether it is over the switch.
     let hit = || {
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(h, &mut r);
@@ -1414,7 +1442,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         if y < 0 || y >= r.bottom || x < 0 || x >= r.right || n >= count() {
             return (-1, false);
         }
-        (n, x >= r.right - px(37) && st(|s| s.cfg.on(T::Rotation) && s.cfg.profiles.get(n as usize).map_or(false, |p| !p.pin)).unwrap_or(false))
+        (n, x >= r.right - px(44))
     };
     match msg {
         WM_ERASEBKGND => {
@@ -1460,9 +1488,9 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             SetFocus(h);
-            let (n, on_box) = hit();
-            if n >= 0 && on_box {
-                toggle_member(n as usize);
+            let (n, on_switch) = hit();
+            if n >= 0 && on_switch {
+                flip_row(n as usize);
             } else if n >= 0 {
                 SetCapture(h);
                 DRAG.with(|d| d.set(Some(Drag { from: n as usize, y, on: false, to: n as usize })));
@@ -1476,7 +1504,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             }
             match d {
                 Some(d) if d.on => move_row(d.from, d.to),
-                Some(d) => show_row(d.from),
+                Some(d) => select_row(d.from),
                 None => {}
             }
             redraw_list();
@@ -1507,9 +1535,7 @@ unsafe extern "system" fn listproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 return 0;
             }
             if wp == VK_SPACE as usize {
-                if let Some(i) = st(|s| s.index(s.sel)) {
-                    toggle_member(i);
-                }
+                flip_row(selected());
                 return 0;
             }
         }
@@ -1694,7 +1720,7 @@ const MSG_LOGIN: u32 = WM_APP + 6;
 
 /// Re-decides what to show and sets the next wake-up. No timer runs when nothing can change.
 fn evaluate() {
-    let next = st(|s| s.tick()).flatten();
+    let next = st(|s| s.evaluate()).flatten();
     // SAFETY: timers belong to our window.
     unsafe {
         match next {
@@ -1832,11 +1858,11 @@ fn quit() {
 fn tray_menu() {
     let Some((mut items, on)) = st(|s| {
         let v: Vec<Item> = s.cfg.profiles.iter().take(40)
-            .map(|p| Item { checked: s.chosen(p.uid), ..item(p.title(), 1000 + p.uid as usize) }).collect();
+            .enumerate().map(|(i, p)| Item { checked: p.mode != Mode::Off, ..item(p.title(), 1000 + i) }).collect();
         (v, s.on)
     }) else { return };
     items.push(item("", 0));
-    items.push(item(if on { t("Hide my status") } else { t("Show my status") }, 1));
+    items.push(item(t(if on { "Pause" } else { "Resume" }), 1));
     items.push(item(t("Next status"), 2));
     items.push(item(t("Open PresenceLoop"), 3));
     if let Some(l) = update_label() {
@@ -1850,14 +1876,7 @@ fn tray_menu() {
         Some(3) => show_window(),
         Some(4) => quit(),
         Some(5) => install_update(),
-        Some(n) if n > 1000 => {
-            st(|s| {
-                s.on = true;
-                s.show((n - 1000) as u32);
-                s.save();
-            });
-            evaluate();
-        }
+        Some(n) if n >= 1000 => flip_row(n - 1000),
         _ => {}
     }
 }
@@ -1990,8 +2009,7 @@ fn clicked(a: A) {
     let at = ctl(a);
     match a {
         A::New => new_profile(),
-        A::Loop | A::Toggle(_) => {
-            let x = if let A::Toggle(x) = a { x } else { T::Rotation };
+        A::Toggle(x) => {
             st(|s| {
                 s.flip(x);
                 if x == T::Startup && !startup(&s.instance, s.cfg.on(x)) {
@@ -2021,10 +2039,9 @@ fn clicked(a: A) {
             UI.with(|u| u.set(Ui { page, rec: None, ..u.get() }));
             layout();
         }
-        A::Power => {
-            let showing = st(|s| s.chosen(s.sel)).unwrap_or(false);
-            if showing { toggle(Some(false)) } else { st(|s| s.save_and_show()); evaluate() }
-        }
+        A::Power => toggle(None),
+        A::Show(i) => set_mode(selected(), MODES[i as usize % 3]),
+        A::Open(b) => open_bubble(b),
         A::Update => {
             open_bubble(Bub::No);
             UI.with(|u| u.set(Ui { later: false, rec: None, ..u.get() }));
@@ -2045,7 +2062,6 @@ fn clicked(a: A) {
             // SAFETY: our own text box.
             unsafe { SetFocus(ctl(A::Text(F::B1Text))) };
         }
-        A::Extra => open_bubble(if ui().bub == Bub::Extra { Bub::No } else { Bub::Extra }),
         A::Close => open_bubble(Bub::No),
         A::PicPage(on) => {
             let pages = st(|s| gallery(s).len().div_ceil(9).max(1)).unwrap_or(1);
@@ -2082,7 +2098,6 @@ fn clicked(a: A) {
         A::Preset(m) => change(|s| s.draft.set(F::Minutes, &m.to_string())),
         A::Program => program_menu(at),
         A::Hours(on) => change(|s| s.draft.set(F::Hours, if on { "09:00-17:00" } else { "" })),
-        A::Pin => toggle_pin(st(|s| s.index(s.sel)).unwrap_or(0)),
         A::Day(i) => change(|s| {
             let d = live::flip_day(s.draft.t(F::Days), i as usize);
             s.draft.set(F::Days, &d);
@@ -2307,10 +2322,8 @@ fn command(args: &[String]) {
             "--profile" => {
                 let name = it.next().map(|s| s.to_lowercase()).unwrap_or_default();
                 st(|s| {
-                    if let Some(u) = s.cfg.profiles.iter().find(|p| p.title().to_lowercase() == name).map(|p| p.uid) {
-                        s.on = true;
-                        s.show(u);
-                        s.save();
+                    if let Some(i) = s.cfg.profiles.iter().position(|p| p.title().to_lowercase() == name) {
+                        s.show_only(i);
                     }
                 });
                 evaluate();
@@ -2725,11 +2738,6 @@ pub fn main() {
             }
             if m.message == WM_KEYDOWN {
                 let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                if ctrl && m.wParam == b'S' as usize {
-                    st(|s| s.save_and_show());
-                    evaluate();
-                    continue;
-                }
                 if ctrl && m.wParam == b'D' as usize {
                     duplicate();
                     continue;
@@ -2755,7 +2763,7 @@ pub fn main() {
                 }
                 if m.wParam == VK_RETURN as usize {
                     match action(GetDlgCtrlID(m.hwnd) as usize) {
-                        Some(A::List) => show_row(st(|s| s.index(s.sel)).unwrap_or(0)),
+                        Some(A::List) => flip_row(selected()),
                         Some(A::Line(_)) => {
                             open_bubble(Bub::No);
                             SetFocus(h);

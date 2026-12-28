@@ -21,7 +21,6 @@ Oculto mientras no estás
 Esperando a Discord
 Siguiente
 Con {0}
-Haz clic para mostrar
 Estado vacío
 Pulsa las teclas
 Ninguno
@@ -56,7 +55,6 @@ Eliminar
 Cerrar
 Tus estados
 Nuevo estado
-Cambio automático
 Menos tiempo
 Tiempo de cada uno
 Más tiempo
@@ -64,14 +62,11 @@ Imagen pequeña
 Imagen
 Temporizador
 + añadir un botón
-Más opciones
 Cargando...
 Ajustes
 Versión {0}, al día
 Versión {0}, no se pudo buscar actualizaciones
 Versión {0}
-Haz clic en tu tarjeta para cambiar lo que quieras.
-Tus amigos lo ven al momento.
 Tu perfil
 Abre Discord para verlo aquí
 + temporizador
@@ -79,8 +74,6 @@ Abre Discord para verlo aquí
 {0} c/u
 Es tu único estado. Añade otro antes de eliminarlo.
 ¿Eliminar "{0}"? No se puede deshacer.
-Mostrar ahora
-En la rotación
 Renombrar
 Subir
 Bajar
@@ -126,7 +119,6 @@ Qué Discord
 Ocultar cuando no estoy
 Actualizar texto en vivo
 Cargar imágenes
-Cambiar en orden aleatorio
 ¿Qué estás haciendo?
 Elige una imagen
 Elige una imagen pequeña
@@ -139,18 +131,11 @@ ID de app Discord
 + primera línea
 + segunda línea
 + tercera línea
-Muestra los marcados, uno tras otro.
-Tu estado se queda hasta que lo cambies.
 Listo
-Ocultar
-Mostrar
-Oculto
 No se muestra
 Conectando con Discord
 Esperando a que se abra Discord
 En directo en Discord
-No es el que se muestra
-Se omite
 Discord no reconoce ese ID de aplicación.
 enero
 febrero
@@ -271,15 +256,28 @@ Listo. Puedes cerrar esta página y volver a PresenceLoop.
 Sin condiciones: puede mostrarse en cualquier momento.
 Ahora mismo: no, está esperando.
 Ahora mismo: sí, puede mostrarse.
-Esperando su aplicación, horas o días
 Sin estado personalizado: {0}
 PresenceLoop {0} está listo
 Tarda unos segundos. Tus estados se quedan como están.
 Actualizar ahora
 Más tarde
 Quitar de la lista
-Mostrarlo siempre
-Se queda en Discord, junto a los demás.
-Ya hay dos estados siempre visibles.
-Siempre en directo
-Siempre visible
+Activado
+Por turnos
+Apagado
+En Discord, junto a los demás activados.
+Una tarjeta compartida con los demás turnos.
+Fuera de Discord. Edítalo con calma.
+En pausa
+Pausar
+Reanudar
+Nada activado
+Sin sitio: máximo 3
+Orden aleatorio
+Mostrar solo este
+Actividad
+Cuándo aparece
+Más
+Añadir
+Haz clic en tu tarjeta para escribir.
+Atrás
