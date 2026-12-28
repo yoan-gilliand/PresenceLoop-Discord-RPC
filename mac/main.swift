@@ -179,6 +179,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ("m7", { hours("09:00-09:00"); say("equal ends: show") }),
             ("m8", { hours(""); c.set(.programs, "PresenceLoop"); c.apply(); say("open app: show") }),
             ("m9", { c.set(.programs, "Not Running"); c.apply(); say("closed app: wait") }),
+            ("p0", { c.set(.programs, ""); hours("22:00-02:00"); c.open(.more) }),
+            ("p1", { hours("9-17, 20-22"); c.open(.more) }),
+            ("p2", { hours(""); c.set(.start, "2026-12-28 20:30"); c.set(.end, "2026-12-30 22:45"); c.set(Choice.time, 5); c.open(.timer) }),
+            ("p3", { c.set(Choice.time, 7); c.set(.minutes, "95") }),
+            ("p4", { c.set(Setting.language, 2); c.open(.more); hours("22:00-02:00") }),
+            ("p5", { c.set(Setting.language, 3); hours("") }),
+            ("p6", { c.set(Setting.language, 7) }),
+            ("p7", { c.set(Setting.language, 2); c.open(.big) }),
             ("n0", { c.set(.programs, ""); c.apply(); say("none") }),
         ]
         func next() {

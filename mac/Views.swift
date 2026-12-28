@@ -824,7 +824,7 @@ struct MoreBubble: View {
             } label: { Text(programs.isEmpty ? t("Choose") : core.field(.programs)) }
             .menuStyle(.button).buttonStyle(Paper.button).menuIndicator(.hidden)
         }
-        line(t("Between")) {
+        line(t("Between"), core.field(.hours).isEmpty ? 118 : 60) {
             let ends = core.field(.hours).split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) }
             if core.field(.hours).isEmpty {
                 Button(t("Any time")) { core.set(.hours, "09:00-17:00"); core.apply() }.buttonStyle(Paper.button)
@@ -832,6 +832,7 @@ struct MoreBubble: View {
                 if ends.count == 2, let a = Stamp.time.date(from: ends[0]), let b = Stamp.time.date(from: ends[1]) {
                     time(a) { core.set(.hours, Stamp.time.string(from: $0) + "-" + ends[1]) }
                     time(b) { core.set(.hours, ends[0] + "-" + Stamp.time.string(from: $0)) }
+                    Spacer(minLength: 0)
                 } else {
                     PaperField("09:00-17:00", .hours)
                 }
@@ -873,15 +874,15 @@ struct MoreBubble: View {
         }
     }
     func note(_ s: String) -> some View { Text(s).font(.system(size: 11)).foregroundStyle(Paper.dim).lineLimit(1) }
-    func line<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+    func line<C: View>(_ label: String, _ width: CGFloat = 118, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 5) {
-            Text(label).lineLimit(1).frame(width: 118, alignment: .leading)
+            Text(label).lineLimit(1).frame(width: width, alignment: .leading)
             content()
         }
         .frame(height: 34)
     }
     func time(_ d: Date, _ set: @escaping (Date) -> Void) -> some View {
-        DatePicker("", selection: Binding(get: { d }, set: set), displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+        DatePicker("", selection: Binding(get: { d }, set: set), displayedComponents: .hourAndMinute).labelsHidden().datePickerStyle(.field).fixedSize()
     }
 }
 
