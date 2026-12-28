@@ -1,4 +1,4 @@
-"""One program, two Discord applications: tries which program numbers let both show. About 4 minutes. Reads nothing, saves nothing."""
+"""One program, three Discord applications: tries which program numbers let them all show. About 4 minutes. Reads nothing, saves nothing."""
 import json, os, socket, struct, time
 class C:
     def __init__(self, app):
@@ -21,12 +21,13 @@ class C:
     def show(self, a, pid=None):
         r = self.go(1, dict(cmd="SET_ACTIVITY", nonce=str(time.time()), args=dict(pid=pid or os.getpid(), activity=a)))
         print(r["data"].get("message") if r.get("evt") == "ERROR" else "ok", flush=True)
-a, b = C("1586572416941948950"), C("1587235477000556576")
+a, b, c = C("1586572416941948950"), C("1587235477000556576"), C("1587236521709281391")
 me = os.getpid()
-for name, pid in (("pid 1", 1), ("parent", os.getppid()), ("made up", 999_999), ("mine plus one", me + 1), ("mine", me)):
-    print(name, pid, flush=True)
+for name, p, q in (("made up", 999_998, 999_999), ("one and two", 1, 2), ("mine plus", me + 1, me + 2), ("same", me, me)):
+    print(name, p, q, flush=True)
     a.show(dict(type=0, details="first application", state=name))
-    b.show(dict(type=2, details="second application", state=name), pid)
-    time.sleep(40)
-    b.show(None, pid); time.sleep(5)
+    b.show(dict(type=2, details="second application", state=name), p)
+    c.show(dict(type=3, details="third application", state=name), q)
+    time.sleep(45)
+    b.show(None, p); c.show(None, q); time.sleep(5)
 a.show(None); print("Done.")
