@@ -1,4 +1,4 @@
-"""Shows two test statuses at once on Discord, then a few picture formats. Reads nothing, saves nothing."""
+"""Shows two test statuses at once on Discord. Reads nothing, saves nothing."""
 import json, os, socket, struct, time
 APP = "1586572416941948950"
 P = "https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/"
@@ -26,13 +26,16 @@ class C:
         return r["data"].get("message") if r.get("evt") == "ERROR" else "ok"
 a, b = C(os.getpid()), C(os.getppid())
 def both(x, y, name):
-    print(name, a.show(x), b.show(y), flush=True); time.sleep(15)
+    print(name, a.show(x), b.show(y), flush=True); time.sleep(25)
 one, two = dict(type=0, details="A first", state="one"), dict(type=2, details="B second", state="two")
-both(one, two, "1 same app, two programs")
-b.show(None); b.pid = a.pid
-both(one, two, "2 same app, same program")
-both(one, dict(two, type=0), "3 same type")
+for turn in range(2):
+  a.show(None); b.show(None)
+  both(one, two, "1 same app, two programs")
+  b.show(None); keep, b.pid = b.pid, a.pid
+  both(one, two, "2 same app, same program")
+  both(one, dict(two, type=0), "3 same type")
+  b.show(None); b.pid = keep
 b.show(None)
-for n, img in (("4 gif", "https://media.tenor.com/images/none.gif"), ("5 transparent", P + "ring.png")):
-    print(n, a.show(dict(type=2, details=n, state="x", assets=dict(large_image=img))), flush=True); time.sleep(12)
-a.show(None); print("Done.")
+c = C(a.pid)
+b.show(two); c.show(dict(type=3, details="C third", state="three")); print("4 three at once", a.show(one), flush=True); time.sleep(25)
+c.show(None); b.show(None); a.show(None); print("Done.")
