@@ -21,7 +21,7 @@ Free and open source, for Windows and Mac. No developer account needed.</p>
 
 ## What you can do
 
-- **Several statuses at once.** Each one has a switch. Turn on up to three, and all three show on your profile.
+- **Several statuses at once.** Each one has a switch. Turn on up to three, and all three show on your profile. Discord allows one **Playing** among them.
 - **Or one after the other.** Set some to **In turn** and they share one card, from every 5 seconds to every day.
 - **Pictures and GIFs** from any link, with a second small one on top.
 - **Playing, Listening, Watching or Competing**, with your own title.

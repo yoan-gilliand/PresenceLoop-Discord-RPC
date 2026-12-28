@@ -24,6 +24,8 @@ pub struct St {
     /// Kept back by their own rules, and by Discord's limit.
     pub waiting: Vec<u32>,
     pub crowded: Vec<u32>,
+    /// Those of `waiting` that only wait because another "Playing" status shows.
+    pub doubled: Vec<u32>,
     pub away: bool,
     pub lines: [Line; LINES],
     pub started_ms: i64,
@@ -208,6 +210,7 @@ impl St {
         // Which statuses may show now. Worked out even while hidden, because the window tells the user.
         self.waiting.clear();
         self.crowded.clear();
+        self.doubled.clear();
         if self.cfg.profiles.iter().any(|p| p.has_rules()) {
             let need = self.cfg.profiles.iter().any(|p| !p.t(F::Programs).is_empty());
             let running = if need { sys::running() } else { Vec::new() };
@@ -227,6 +230,7 @@ impl St {
         if away_min > 0 {
             wake.push(10_000);
         }
+        self.one_playing();
         self.take_turns(now, &mut wake);
         self.share_lines();
 
@@ -248,6 +252,16 @@ impl St {
             used.push(app);
         }
         wake.into_iter().min().map(|w| w.clamp(250, 6 * 3_600_000))
+    }
+    /// Discord shows a single "Playing" card, whatever the application or the name. The first one that is
+    /// on gets it. Those that take turns share a card already, so they only wait if one is on.
+    fn one_playing(&mut self) {
+        let playing = |m: Mode| self.cfg.profiles.iter().filter(move |p| p.mode == m && p.c[C::Type as usize] == 0 && !St::is_blank(p)).map(|p| p.uid).filter(|u| !self.waiting.contains(u));
+        let mut on = playing(Mode::On);
+        if on.next().is_some() {
+            self.doubled = on.chain(playing(Mode::Turn)).collect();
+            self.waiting.extend(&self.doubled);
+        }
     }
     /// Moves on to the next status when the time of the current one is up.
     fn take_turns(&mut self, now: i64, wake: &mut Vec<i64>) {
@@ -327,6 +341,12 @@ impl St {
         if let Status::Failed(e) = self.status_of(Some(self.sel)) {
             v.push(tr(e).into());
         }
+        if self.on && self.doubled.contains(&self.sel) {
+            v.push(tr("Discord shows only one Playing status at a time. Choose another activity here, or turn off the other one.").into());
+        }
+        if self.on && self.crowded.contains(&self.sel) {
+            v.push(tr("No room: 3 at most").into());
+        }
         if St::app_id(&self.draft).is_empty() {
             v.push(tr("That Discord app ID doesn't look right. It should be 17 to 20 digits.").into());
         }
@@ -341,7 +361,7 @@ impl St {
         let turn = cfg.profiles.iter().find(|p| p.mode == Mode::Turn).map_or(0, |p| p.uid);
         let mut s = St {
             path, instance, sel: 0, draft: Profile::default(), on: cfg.on(T::ShowOnLaunch), turn, turn_next: 0,
-            waiting: Vec::new(), crowded: Vec::new(), away: false, lines: Default::default(), started_ms: now, note: None,
+            waiting: Vec::new(), crowded: Vec::new(), doubled: Vec::new(), away: false, lines: Default::default(), started_ms: now, note: None,
             cpu_prev: sys::cpu_times(), cpu_at: now, cpu: 0, next_uid: cfg.profiles.len() as u32 + 1,
             hold: false, names: Vec::new(), cfg,
         };
@@ -546,6 +566,8 @@ impl St {
             tr("Off").into()
         } else if !self.on {
             tr("Paused").into()
+        } else if self.doubled.contains(&p.uid) || self.crowded.contains(&p.uid) {
+            tr("Not showing").into()
         } else if self.waiting.contains(&p.uid) {
             if !p.t(F::Programs).is_empty() {
                 trf("With {0}", &[p.t(F::Programs)])
@@ -553,8 +575,6 @@ impl St {
                 let days: Vec<&str> = p.t(F::Days).split(',').map(|d| tr(d.trim())).collect();
                 format!("{} {}", days.join(" "), p.t(F::Hours)).trim().to_string()
             }
-        } else if self.crowded.contains(&p.uid) {
-            tr("No room: 3 at most").into()
         } else if line.is_some() && St::is_blank(p) {
             tr("Empty status").into()
         } else if live && turn && !(self.hold && self.sel == p.uid) {

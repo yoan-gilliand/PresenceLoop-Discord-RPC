@@ -277,3 +277,4 @@ Cuándo aparece
 Más
 Haz clic en tu tarjeta para escribir.
 Pausar o reanudar
+Discord solo muestra un estado «Jugando a» a la vez. Elige aquí otra actividad o apaga el otro estado.

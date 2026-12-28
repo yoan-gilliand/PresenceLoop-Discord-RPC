@@ -21,7 +21,7 @@ Gratuit et open source, pour Windows et Mac. Pas besoin de compte développeur.<
 
 ## Ce qu'on peut faire
 
-- **Plusieurs statuts à la fois.** Chacun a son interrupteur. Allumez-en jusqu'à trois : les trois s'affichent sur votre profil.
+- **Plusieurs statuts à la fois.** Chacun a son interrupteur. Allumez-en jusqu'à trois : les trois s'affichent sur votre profil. Discord n'accepte qu'un seul **Joue à** parmi eux.
 - **Ou l'un après l'autre.** Mettez-en sur **À son tour** : ils partagent une seule carte et alternent, de toutes les 5 secondes à une fois par jour.
 - **Images et GIF** à partir d'un lien, avec une deuxième petite image par-dessus.
 - **Joue à, Écoute, Regarde ou Participe à**, avec votre propre titre.

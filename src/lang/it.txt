@@ -277,3 +277,4 @@ Quando appare
 Altro
 Fai clic sulla scheda per scrivere.
 Pausa o riprendi
+Discord mostra un solo stato «Gioca a» alla volta. Scegli qui un'altra attività o spegni l'altro stato.

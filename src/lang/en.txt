@@ -277,3 +277,4 @@ When it shows
 More
 Click your card to type on it.
 Pause or resume
+Discord shows only one Playing status at a time. Choose another activity here, or turn off the other one.

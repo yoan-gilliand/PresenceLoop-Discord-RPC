@@ -450,7 +450,28 @@ mod tests {
             run("flip", 2, "");
             run("flip", 3, "");
             pl_evaluate();
-            assert_eq!(rows()[3], "No room: 3 at most");
+            assert_eq!(rows()[3], "Not showing");
+            // Discord shows one "Playing" at a time: the first one on keeps it, the others wait and say why.
+            let kind = |k: i64| for n in 0..2 {
+                run("select", n, "");
+                run("choice", k, "");
+                run("apply", 0, "");
+            };
+            kind(0);
+            pl_evaluate();
+            assert_eq!(rows()[..2], ["Live", "Not showing"]);
+            let why = || matches!(snap().get("problems"), Some(json::Value::Arr(p)) if !p.is_empty());
+            assert!(why());
+            run("mode", 11, "");
+            pl_evaluate();
+            assert_eq!(rows()[1], "Not showing");
+            run("flip", 0, "");
+            pl_evaluate();
+            assert!(!why() && rows()[1] != "Not showing", "{:?}", rows());
+            run("flip", 0, "");
+            run("mode", 10, "");
+            kind(1);
+            pl_evaluate();
             // Taking turns: one card for all of them, and "next" moves on.
             for n in 1..4 {
                 run("mode", n * 10 + 1, "");

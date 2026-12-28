@@ -277,3 +277,4 @@ Quando aparece
 Mais
 Clique no cartão para escrever.
 Pausar ou retomar
+O Discord só mostra um status “Jogando” por vez. Escolha outra atividade aqui ou desligue o outro status.

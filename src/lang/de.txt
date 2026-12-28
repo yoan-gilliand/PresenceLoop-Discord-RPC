@@ -277,3 +277,4 @@ Wann er erscheint
 Mehr
 Klicke auf deine Karte, um darauf zu schreiben.
 Pausieren oder fortsetzen
+Discord zeigt immer nur einen Status mit „Spielt“. Wähle hier eine andere Aktivität oder schalte den anderen Status aus.

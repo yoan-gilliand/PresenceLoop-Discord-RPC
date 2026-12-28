@@ -27,6 +27,8 @@ Each status has a switch in the list. For the selected one, the right side of th
 
 PresenceLoop shows three cards at most: that is how many Discord applications it comes with, and Discord shows one card for each. Statuses that take turns count as one. If more are on, the first ones in the list win.
 
+Discord also shows a single **Playing** card at a time, whatever the program. If several of your statuses are **Playing**, the first one that is on gets it, and the others say **Not showing**: give them another activity. A game that Discord detects by itself may be hidden by a **Playing** status, or hide it.
+
 | Mouse | Keyboard | Action |
 |---|---|---|
 | Click | Arrows | Select, without showing it |

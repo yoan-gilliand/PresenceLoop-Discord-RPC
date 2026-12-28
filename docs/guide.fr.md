@@ -27,6 +27,8 @@ Chaque statut a un interrupteur dans la liste. Pour celui qui est sélectionné,
 
 PresenceLoop affiche trois cartes au maximum : c'est le nombre d'applications Discord qu'il contient, et Discord montre une carte pour chacune. Les statuts qui alternent comptent pour une seule. S'il y en a plus d'allumés, les premiers de la liste gagnent.
 
+Discord ne montre aussi qu'une seule carte **Joue à** à la fois, quel que soit le programme. Si plusieurs de vos statuts sont en **Joue à**, le premier allumé la prend et les autres indiquent **Pas affiché** : donnez-leur une autre activité. Un jeu que Discord détecte tout seul peut être caché par un statut **Joue à**, ou le cacher.
+
 | Souris | Clavier | Action |
 |---|---|---|
 | Clic | Flèches | Sélectionner, sans l'afficher |

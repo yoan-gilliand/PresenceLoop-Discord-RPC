@@ -277,3 +277,4 @@ Quand il s'affiche
 Plus
 Cliquez sur votre carte pour écrire dessus.
 Mettre en pause ou reprendre
+Discord n'affiche qu'un seul statut « Joue à » à la fois. Choisissez une autre activité ici, ou éteignez l'autre statut.
