@@ -4,7 +4,7 @@
 
 ## Pictures
 
-Paste a link to an image or a GIF. Pictures you have used stay in the picker.
+Paste a link to an image or a GIF. Pictures you have used stay in the picker. To take one out, point at it and press the cross; statuses that use it keep it.
 
 - Discord only accepts links, so a file on your computer has to be online first.
 - Links copied from a Discord chat stop working after a day.
@@ -31,7 +31,7 @@ The keyboard column is for Windows.
 
 **Auto-switch** shows the ticked ones in turn. Use − and +, or click the time and type `45`, `1m30` or `2h` (5 seconds at least). It waits while you are changing the status that is showing.
 
-In **More options**, a status can show up by itself with an app, or at set hours and days. If several match, the highest in the list wins. Picking one by hand wins until the situation changes.
+In **More options**, **Only show it** ties a status to an app, hours or days. Outside of them it stays hidden, and Auto-switch skips it. When its moment comes it shows by itself: a status tied to an app always comes first, and one tied to hours or days keeps taking turns if it is ticked for Auto-switch. If several match, the highest in the list wins. **Show** overrules this until the situation changes.
 
 ## Live text
 
@@ -54,7 +54,7 @@ Turn on activity sharing in Discord's Activity Privacy settings. Discord hides y
 
 - **Discord app:** the local pipe or socket `discord-ipc-N`. It never asks you for a token.
 - **Pictures:** while the window is open, the preview loads your picture links from their sites, and your profile picture and uploaded pictures from Discord. Turn off **Load pictures** to prevent it.
-- **Updates:** while **Check for updates** is on, it reads this project's latest release on GitHub at launch and once a day. It downloads and replaces the program only when you press the update button, after checking the file against the release's SHA-256.
+- **Updates:** while **Check for updates** is on, it reads this project's latest release on GitHub at launch, every six hours, and when you open the window. A new version is offered as soon as the window opens. It downloads and replaces the program only when you press **Update now**, after checking the file against the release's SHA-256.
 - **Settings:** `%APPDATA%\PresenceLoop\PresenceLoop.ini` on Windows, `~/Library/Application Support/PresenceLoop/PresenceLoop.ini` on the Mac. On Windows, to make it portable, put a file named `PresenceLoop.ini` next to the program.
 - **Start-up:** one entry under your Windows user's `Run` key, or a Mac login item, only if you turn it on.
 - **Running programs:** their names, for app rules, and window titles only to list open apps when you choose one.

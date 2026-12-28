@@ -43,7 +43,7 @@ Minuten
 Stunden : Minuten : Sekunden
 Text der Schaltfläche
 Discord zeigt dir deine eigenen Schaltflächen nicht. Deine Freunde sehen sie.
-Von selbst anzeigen
+Nur anzeigen
 Mit dieser App
 Wählen
 Zwischen
@@ -92,7 +92,7 @@ Auf {0} aktualisieren
 Wird aktualisiert...
 Neustart...
 PresenceLoop {0} ist verfügbar
-Klicke hier, um PresenceLoop zu öffnen und zu aktualisieren.
+Zum Aktualisieren hier klicken. Es dauert ein paar Sekunden.
 Stattdessen die Download-Seite öffnen?
 {0} wird schon von einer anderen App benutzt.
 "{0}" ist keine Tastenkombination. Versuche Ctrl+Alt+H.
@@ -270,3 +270,13 @@ Ein anderes Programm ist im Weg. Versuche es gleich noch einmal.
 Dein Discord-Profil hat kein Banner.
 Discord hat nicht wie erwartet geantwortet. Versuche es später oder füge einen Link zu deinem Banner ein.
 Fertig. Du kannst diese Seite schließen und zu PresenceLoop zurückkehren.
+Keine Bedingung: Er kann jederzeit erscheinen.
+Gerade: nein, er wartet.
+Gerade: ja, er kann erscheinen.
+Wartet auf seine App, Uhrzeit oder Tage
+Freunde sehen: {0}
+PresenceLoop {0} ist bereit
+Es dauert ein paar Sekunden. Deine Status bleiben, wie sie sind.
+Jetzt aktualisieren
+Später
+Aus der Liste entfernen

@@ -39,7 +39,7 @@ struct Card: Decodable {
 struct Snapshot: Decodable {
     let on, active: Bool
     let selected, tone, members: Int
-    let status, every, app, appName, user, username, avatar, ornament: String
+    let status, every, app, appName, user, username, avatar, ornament, mayShow, memberText: String
     let fields, globals, problems, images, displays: [String]
     let choices, settings, lines, timers: [Int]
     let switches: [Bool]

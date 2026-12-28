@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func rebuildMenu() { NSApp.mainMenu = mainMenu() }
     @objc func showWindow() {
+        if !window.isVisible { Updates.shared.opened() }
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

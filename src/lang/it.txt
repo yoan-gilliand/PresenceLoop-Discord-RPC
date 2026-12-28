@@ -43,7 +43,7 @@ Minuti
 Ore : minuti : secondi
 Testo del pulsante
 Discord ti nasconde i tuoi pulsanti. I tuoi amici li vedono.
-Mostralo da solo
+Mostralo solo
 Con questa app
 Scegli
 Tra
@@ -92,7 +92,7 @@ Aggiorna alla {0}
 Aggiornamento...
 Riavvio...
 PresenceLoop {0} è disponibile
-Clicca qui per aprire PresenceLoop e aggiornare.
+Fai clic qui per aggiornare. Bastano pochi secondi.
 Aprire la pagina di download?
 Un'altra app usa già {0}.
 "{0}" non è una scorciatoia. Prova Ctrl+Alt+H.
@@ -270,3 +270,13 @@ Un altro programma lo impedisce. Riprova tra poco.
 Il tuo profilo Discord non ha un banner.
 Discord non ha risposto come previsto. Riprova più tardi o incolla un link al tuo banner.
 Fatto. Puoi chiudere questa pagina e tornare a PresenceLoop.
+Nessuna condizione: può apparire in qualsiasi momento.
+In questo momento: no, è in attesa.
+In questo momento: sì, può apparire.
+In attesa della sua app, dei suoi orari o giorni
+Gli amici vedono: {0}
+PresenceLoop {0} è pronto
+Bastano pochi secondi. I tuoi stati restano come sono.
+Aggiorna ora
+Più tardi
+Togli dall'elenco

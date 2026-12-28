@@ -65,9 +65,15 @@ impl Profile {
     pub fn display_names(&self) -> [&'static str; 3] {
         [if self.c[0] == 0 { "First line" } else { DISPLAYS[0] }, self.line_name(F::Details), self.line_name(F::State)]
     }
-    /// Timers that mean something for this type: only "Listening" and "Watching" have a progress bar.
+    /// Does Discord draw a bar when it gets both a start and an end?
+    pub fn has_bar(&self) -> bool {
+        matches!(self.c[0], 1 | 2)
+    }
+    /// Timers to offer. Discord knows three: counting up from a start, counting down to an end, and for
+    /// "Listening" and "Watching" a bar between the two. A choice made earlier stays in the list.
     pub fn timers(&self) -> Vec<usize> {
-        TIME_ORDER.iter().copied().filter(|t| *t != 7 || matches!(self.c[0], 1 | 2) || self.c[2] == 7).collect()
+        let fits = |t: usize| match t { 6 => !self.has_bar(), 7 => self.has_bar(), 1 | 4 => false, _ => true };
+        TIME_ORDER.iter().copied().filter(|t| fits(*t) || self.c[2] == *t).collect()
     }
     pub fn has_rules(&self) -> bool {
         [F::Programs, F::Hours, F::Days].iter().any(|&f| !self.t(f).is_empty())
@@ -193,6 +199,9 @@ impl Config {
         }
         self.images.insert(0, k.to_string());
         self.images.truncate(MAX_IMAGES);
+    }
+    pub fn forget_image(&mut self, k: &str) {
+        self.images.retain(|i| i != k);
     }
     pub fn on(&self, t: T) -> bool {
         self.t[t as usize]
@@ -420,11 +429,20 @@ mod tests {
     fn lines_follow_the_type() {
         let mut p = Profile::default();
         assert_eq!((p.lines().len(), p.line_name(F::Details), p.display_names()), (3, "Second line", ["First line", "Second line", "Third line"]));
-        assert!(!p.timers().contains(&7));
+        assert_eq!(p.timers(), [3, 5, 8, 6, 2, 0]);
         p.c[0] = 1;
-        assert_eq!((p.lines()[2], p.line_name(F::State), p.timers().len()), (F::LargeText, "Second line", 9));
+        assert_eq!((p.lines()[2], p.line_name(F::State), p.timers()), (F::LargeText, "Second line", vec![3, 5, 8, 7, 2, 0]));
         p.c[0] = 2;
         assert_eq!((p.lines(), p.display_names()[0]), (&[F::Details, F::State][..], "Activity name"));
+    }
+    #[test]
+    fn pictures_can_be_forgotten() {
+        let mut c = Config::default();
+        for k in ["https://a.b/1", "https://a.b/2"] {
+            c.keep_image(k);
+        }
+        c.forget_image("https://a.b/2");
+        assert_eq!(c.images, ["https://a.b/1"]);
     }
     #[test]
     fn spans() {
