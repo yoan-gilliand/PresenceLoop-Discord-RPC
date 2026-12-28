@@ -1143,7 +1143,8 @@ fn create(n: &Node) -> HWND {
 /// The parts of the list that depend on theme and size.
 unsafe fn dress(c: HWND, a: A) {
     if a == A::List {
-        SendMessageW(c, LB_SETITEMHEIGHT, 0, px(ROW) as isize);
+        // Rounded down, or a pixel too many would bring up a scroll bar.
+        SendMessageW(c, LB_SETITEMHEIGHT, 0, (ROW as f32 * unit() + 0.01) as isize);
         if let Some(f) = sys::system_fn("uxtheme.dll", b"SetWindowTheme\0".as_ptr()) {
             let f: unsafe extern "system" fn(HWND, *const u16, *const u16) -> i32 = std::mem::transmute(f);
             f(c, if PAL.with(|p| p.get()).dark { w!("DarkMode_Explorer") } else { w!("Explorer") }, null());
