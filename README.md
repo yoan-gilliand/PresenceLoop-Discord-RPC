@@ -1,37 +1,69 @@
 <p align="center"><img src="docs/logo.svg" width="110" alt="PresenceLoop logo"></p>
 <h1 align="center">PresenceLoop - Custom Discord Rich Presence (RPC)</h1>
-<p align="center">Put anything you want on your Discord profile. Windows and Mac.<br>
-<a href="https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest"><b>Download</b></a> · <a href="docs/guide.md">Guide</a> · <a href="README.fr.md">Français</a></p>
+<p align="center">Show anything you want on your Discord profile: your own text, pictures, GIFs, timers and buttons.<br>
+Free and open source, for Windows and Mac. No developer account needed.</p>
+<p align="center">
+<a href="https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest"><img src="https://img.shields.io/github/v/release/yoan-gilliand/PresenceLoop-Discord-RPC?label=download&color=6FC795&labelColor=161616&style=for-the-badge" alt="Download the latest version"></a></p>
+<p align="center"><a href="docs/guide.md">Guide</a> · <a href="#questions">Questions</a> · <a href="README.fr.md">Français</a></p>
 
-![PresenceLoop on Windows](docs/screenshot.png)
+![PresenceLoop, a custom Discord Rich Presence app: four statuses with switches, the Discord card in the middle, everything you can set on the right](docs/screenshot.png)
 
-## Start
+## Get started
 
-1. **Windows 10 or 11:** download `PresenceLoop.exe` and run it.
-   **macOS 13 or later:** open `PresenceLoop-mac.zip` and move the app to Applications. The first launch is blocked: allow it in **System Settings > Privacy & Security > Open Anyway**.
-2. Open Discord on the same computer.
-3. Click anything on your card and change it. Your friends see it right away.
+| | Download from the [latest release](https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/releases/latest) | Then |
+|---|---|---|
+| **Windows** 10, 11 | `PresenceLoop.exe` | Run it. There is nothing to install. |
+| **Mac** macOS 13 or later | `PresenceLoop-mac.zip` | Open it and move the app to Applications. The first launch is blocked: allow it in **System Settings > Privacy & Security > Open Anyway**. |
 
-There is nothing to set up in Discord's Developer Portal.
+1. Open Discord on the same computer.
+2. Click your card and type.
+3. Your friends see it right away, on their computer or phone.
 
 ## What you can do
 
-![Pick a picture, type, choose a timer, add a button](docs/how.png)
+- **Several statuses at once.** Each one has a switch. Turn on up to three, and all three show on your profile.
+- **Or one after the other.** Set some to **In turn** and they share one card, from every 5 seconds to every day.
+- **Pictures and GIFs** from any link, with a second small one on top.
+- **Playing, Listening, Watching or Competing**, with your own title.
+- **Any timer**: a countdown, a progress bar, or a number like 627:17:36.
+- **Two buttons** that open your links.
+- **Live text**: the time, a countdown to a date, your battery, a random line...
+- **Only at the right moment**: with an app, at certain hours, on certain days.
+- **9 languages**, dark and light.
 
-<details><summary>On a Mac</summary>
+![Pick a picture, type on the card, choose a timer, decide when it shows](docs/how.png)
+
+<details><summary><b>See it on a Mac</b></summary>
 
 ![PresenceLoop on macOS](docs/screenshot-mac.png)
 
 </details>
 
-- **Pictures and GIFs** from any link, with a second small one.
-- **Any text**, with symbols and live values such as the time or a countdown.
-- **Any timer**, even 627:17:36.
-- **Several statuses** that take turns by themselves, or that show up with an app or at set hours.
-- **Two buttons** with your links.
-- **9 languages**, dark and light.
+## Questions
 
-It is a small native app: never asks for your Discord token or password, no telemetry. [What it connects to](docs/guide.md#what-it-touches)
+**Do I need to create a Discord application?**
+No. It works as soon as you open it. You can still use your own application ID if you have one.
+
+**Is it safe?**
+It never asks for your Discord token or password. It talks to the Discord app on your computer the way games do, has no telemetry, and all of its code is here. [Everything it connects to](docs/guide.md#what-it-touches)
+
+**Is it heavy?**
+No. It is a small native app, without a browser inside. It sleeps when there is nothing to change.
+
+**Why can't I see my own buttons?**
+Discord hides them from you. Your friends do see them.
+
+**Nothing shows on my profile?**
+Turn on activity sharing in Discord's **Activity Privacy** settings, and check that the Discord app is open on the same computer. The website is not enough.
+
+**I come from CustomRP. Can I keep my presets?**
+Yes, drop the `.crp` file on the window.
+
+More in the [guide](docs/guide.md): live text, rules, shortcuts, command line, building it yourself.
+
+## Help out
+
+Found a bug or missing something? [Open an issue](https://github.com/yoan-gilliand/PresenceLoop-Discord-RPC/issues/new/choose). If you like PresenceLoop, a star helps others find it.
 
 ## Licence
 

@@ -312,6 +312,7 @@ impl St {
                 Status::Failed(_) => ("Not showing", Tone::Bad),
                 Status::Off | Status::Connecting => ("Connecting to Discord", Tone::Wait),
                 Status::Waiting => ("Waiting for Discord to open", Tone::Wait),
+                Status::Connected(_) if self.lines.iter().any(|l| l.uid.is_some()) => ("Empty status", Tone::Off),
                 Status::Connected(_) => ("Nothing is on", Tone::Off),
             }
         };
@@ -561,7 +562,7 @@ impl St {
         } else if live {
             tr("Live").into()
         } else if line.is_some() {
-            tr(if St::app_id(p).is_empty() { "Not showing" } else if self.away { "Hidden while you're away" } else { "Waiting for Discord" }).into()
+            tr(if St::app_id(p).is_empty() || matches!(self.status_of(Some(p.uid)), Status::Failed(_)) { "Not showing" } else if self.away { "Hidden while you're away" } else { "Waiting for Discord" }).into()
         } else if !self.cfg.on(T::Shuffle) && live::next_in_rotation(&self.cfg, self.turn, None, &self.waiting) == Some(p.uid) {
             tr("Next").into()
         } else {
