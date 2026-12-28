@@ -20,5 +20,11 @@ function Click($x,$y){[U]::SetCursorPos($p.X+$x,$p.Y+$y)|Out-Null;Start-Sleep -m
 $enc=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}
 $q=New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality,[long]88)
 function Shot($n){$b=New-Object System.Drawing.Bitmap 987,610;$g=[System.Drawing.Graphics]::FromImage($b);$g.CopyFromScreen($p.X,$p.Y,0,0,$b.Size);$m=New-Object IO.MemoryStream;$b.Save($m,$enc,$q);"PIC win-$n "+[Convert]::ToBase64String($m.ToArray())}
-Shot window; Click 500 60; Start-Sleep 2; Shot banner; Click 110 111; Start-Sleep 1; Shot playing; Click 110 173; Start-Sleep 1; Click 470 280; Click 760 118; Shot watching; Click 110 235; Start-Sleep 1; Shot listening
-Get-Content tmpci/d.log -Encoding UTF8 | Select -First 4
+Shot window
+Click 800 303; Start-Sleep 1; Shot picture; Click 655 20
+Click 480 255; Shot text; Click 655 20
+Click 800 375; Shot timer; Click 655 20
+Click 110 235; Start-Sleep 1; Click 800 327; Shot buttons; Click 655 20; Click 800 363; Shot when; Click 655 20
+Shot second
+Click 190 567; Start-Sleep 1; Shot settings
+Get-Content tmpci/d.log -Encoding UTF8 | Select -First 9
