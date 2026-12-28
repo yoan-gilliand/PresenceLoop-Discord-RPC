@@ -311,6 +311,16 @@ impl View {
     pub fn blank(&self) -> bool {
         self.name.is_empty() && self.details.is_empty() && self.state.is_empty() && self.large[0].is_empty()
     }
+    /// Discord shows only one of several statuses that have the same name, even from different
+    /// applications. Invisible characters make them different; a missing name becomes the application's.
+    pub fn name_apart(&mut self, app_name: &str, n: usize) {
+        if self.name.is_empty() {
+            self.name = app_name.into();
+        }
+        if !self.name.is_empty() && self.name.encode_utf16().count() + n <= 128 {
+            self.name.push_str(&"\u{2060}".repeat(n));
+        }
+    }
     /// The `activity` object Discord expects.
     pub fn json(&self) -> String {
         let mut o = format!("{{\"type\":{},\"status_display_type\":{}", TYPE_CODES[self.kind.min(3)], DISPLAY_CODES[self.display.min(2)]);
@@ -407,13 +417,17 @@ pub fn day_set(s: &str) -> [bool; 7] {
         })
     })
 }
+/// "Mon" for 0.
+pub fn short_day(i: usize) -> &'static str {
+    &WEEKDAYS[(i + 1) % 7][..3]
+}
 /// Adds or takes away one day (0 is Monday). None left means any day.
 pub fn flip_day(s: &str, day: usize) -> String {
     let mut set = day_set(s);
     if let Some(d) = set.get_mut(day) {
         *d = !*d;
     }
-    let names: Vec<&str> = (0..7).filter(|&i| set[i]).map(|i| &WEEKDAYS[(i + 1) % 7][..3]).collect();
+    let names: Vec<&str> = (0..7).filter(|&i| set[i]).map(short_day).collect();
     names.join(", ")
 }
 pub fn program_list(s: &str) -> impl Iterator<Item = String> + '_ {
@@ -426,16 +440,9 @@ pub fn may_show(p: &Profile, running: &[String], l: &Local) -> bool {
     (p.t(F::Programs).is_empty() || program_list(p.t(F::Programs)).any(|x| running.contains(&x)))
         && moment_match(p.t(F::Hours), p.t(F::Days), l)
 }
-/// The top-most profile whose rules put it ahead of the others now. One that takes turns with the rest and
-/// only has hours or days keeps taking turns; an app that is open always comes first.
-pub fn rule_match(c: &Config, waiting: &[u32]) -> Option<u32> {
-    let turns = |p: &Profile| c.on(T::Rotation) && p.rotate && p.t(F::Programs).is_empty();
-    c.profiles.iter().find(|p| p.has_rules() && !waiting.contains(&p.uid) && !turns(p)).map(|p| p.uid)
-}
-
 /// Next profile in the rotation after `cur`, leaving out those that may not show now.
 pub fn next_in_rotation(c: &Config, cur: u32, shuffle: Option<u64>, waiting: &[u32]) -> Option<u32> {
-    let v: Vec<u32> = c.profiles.iter().filter(|p| p.rotate && !waiting.contains(&p.uid)).map(|p| p.uid).collect();
+    let v: Vec<u32> = c.profiles.iter().filter(|p| p.mode == Mode::Turn && !waiting.contains(&p.uid)).map(|p| p.uid).collect();
     if v.is_empty() {
         return None;
     }
@@ -588,18 +595,14 @@ mod tests {
             assert_eq!(all.has_rules(), d < 6);
         }
         let mut c = Config::default();
-        c.profiles = (1..=4).map(|uid| Profile { uid, rotate: uid > 1, ..Default::default() }).collect();
+        c.profiles = (1..=4).map(|uid| Profile { uid, mode: if uid > 1 { Mode::Turn } else { Mode::On }, ..Default::default() }).collect();
         c.profiles[1].set(F::Programs, "Game, other.exe");
         c.profiles[2].set(F::Days, "Sat");
         let run = vec!["game.exe".to_string()];
         let waiting = |c: &Config, run: &[String], l: &Local| c.profiles.iter().filter(|p| !may_show(p, run, l)).map(|p| p.uid).collect::<Vec<_>>();
-        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), Some(3));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 1))), None);
-        // While switching, a day only decides who takes part; an open app still comes first.
-        c.t[T::Rotation as usize] = true;
-        assert_eq!(rule_match(&c, &waiting(&c, &run, &at(0, 6))), Some(2));
-        assert_eq!(rule_match(&c, &waiting(&c, &[], &at(0, 6))), None);
+        assert_eq!(waiting(&c, &run, &at(0, 6)), []);
+        assert_eq!(waiting(&c, &[], &at(0, 6)), [2]);
+        assert_eq!(waiting(&c, &[], &at(0, 1)), [2, 3]);
         assert_eq!(next_in_rotation(&c, 1, None, &[]), Some(2));
         assert_eq!(next_in_rotation(&c, 1, None, &[2, 3]), Some(4));
         assert_eq!(next_in_rotation(&c, 4, None, &[2, 3, 4]), None);

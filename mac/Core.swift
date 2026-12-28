@@ -9,9 +9,9 @@ enum Field: Int {
 enum Choice: Int { case type, display, time }
 enum Global: Int { case rotateSeconds, idleMinutes, refreshSeconds, hotkeyToggle, hotkeyNext, banner }
 enum Setting: Int { case theme, accent, scale, pipe, language }
-enum Switch: Int { case rotation, shuffle, startup, startHidden, showOnLaunch, closeToTray, topMost, updates, pictures }
+enum Switch: Int { case shuffle, startup, startHidden, showOnLaunch, closeToTray, topMost, updates, pictures }
 /// What is open next to the card.
-enum Bubble: Equatable { case banner, verb, big, small, line(Int), timer, buttons, more }
+enum Bubble: Equatable { case banner, verb, big, small, line(Int), timer, buttons, when, more }
 
 /// A text of the interface in the user's language; see src/lang.rs.
 func t(_ s: String, _ args: String...) -> String {
@@ -25,10 +25,15 @@ struct Options: Decodable {
     let accentColours: [Int]
     let version: String
 }
+/// One thing that can be set about a status, and its present value.
+struct Setup: Decodable { let label, value: String }
 struct Row: Decodable, Identifiable, Equatable {
     let id: Int
     let title, sub, image, app: String
-    let showing, member: Bool
+    let mode: Int
+    /// On Discord right now; and its time is running because others follow.
+    let live, turn: Bool
+    var on: Bool { mode != 2 }
 }
 struct Card: Decodable {
     let kind: Int
@@ -37,8 +42,10 @@ struct Card: Decodable {
     let start, end, now: Int
 }
 struct Snapshot: Decodable {
-    let on, active: Bool
-    let selected, tone, members: Int
+    let on: Bool
+    let selected, tone: Int
+    /// 0 for on, 1 for in turn and 2 for off, like the mode of each row.
+    let mode: Int
     let status, every, app, appName, user, username, avatar, ornament, mayShow, memberText: String
     let fields, globals, problems, images, displays: [String]
     let choices, settings, lines, timers: [Int]
@@ -46,6 +53,7 @@ struct Snapshot: Decodable {
     let turn: Double
     let rows: [Row]
     let view: Card
+    let overview: [Setup]
 }
 
 /// Takes ownership of a string returned by the Rust core.
@@ -252,10 +260,6 @@ final class Core: ObservableObject {
         open(nil)
         settings = false
         if let i = index(id), i != s.selected { act("select", i) }
-    }
-    func show(_ id: Int) {
-        select(id)
-        if let i = index(id) { act("show", i) }
     }
     func rename() {
         settings = false

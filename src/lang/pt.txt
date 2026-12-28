@@ -21,7 +21,6 @@ Oculto enquanto você está fora
 Esperando o Discord
 Próximo
 Com {0}
-Clique para mostrar
 Status vazio
 Pressione as teclas
 Nenhum
@@ -56,7 +55,6 @@ Excluir
 Fechar
 Seus status
 Novo status
-Troca automática
 Menos tempo
 Tempo de cada um
 Mais tempo
@@ -64,14 +62,11 @@ Imagem pequena
 Imagem
 Cronômetro
 + adicionar um botão
-Mais opções
 Carregando...
 Configurações
 Versão {0}, atualizada
 Versão {0}, não foi possível buscar atualizações
 Versão {0}
-Clique no seu cartão para mudar o que quiser.
-Seus amigos veem na hora.
 Seu perfil
 Abra o Discord para vê-lo aqui
 + cronômetro
@@ -79,8 +74,6 @@ Abra o Discord para vê-lo aqui
 {0} cada
 É o seu único status. Adicione outro antes de excluir.
 Excluir "{0}"? Não dá para desfazer.
-Mostrar agora
-Na rotação
 Renomear
 Mover para cima
 Mover para baixo
@@ -94,8 +87,6 @@ Clique aqui para atualizar. Leva alguns segundos.
 Abrir a página de download?
 Outro app já usa {0}.
 "{0}" não é um atalho. Tente Ctrl+Alt+H.
-Ocultar meu status
-Mostrar meu status
 Próximo status
 Abrir o PresenceLoop
 Sair
@@ -111,7 +102,6 @@ Mostrar o status na hora
 Continuar ao fechar
 Buscar atualizações
 Atalhos
-Ocultar ou mostrar meu status
 Backup
 Importar status
 Pasta de configurações
@@ -126,7 +116,6 @@ Qual Discord
 Ocultar quando eu sair
 Atualizar texto dinâmico
 Carregar imagens
-Trocar em ordem aleatória
 O que você está fazendo?
 Escolha uma imagem
 Escolha uma imagem pequena
@@ -139,18 +128,11 @@ ID do app Discord
 + primeira linha
 + segunda linha
 + terceira linha
-Mostra os marcados, um após o outro.
-Seu status fica até você trocar.
 Pronto
-Ocultar
-Mostrar
-Oculto
 Não aparece
 Conectando ao Discord
 Esperando o Discord abrir
 Ao vivo no Discord
-Não é o que está aparecendo
-Ignorado
 O Discord não reconhece esse ID de aplicativo.
 janeiro
 fevereiro
@@ -271,10 +253,27 @@ Pronto. Você pode fechar esta página e voltar ao PresenceLoop.
 Sem condições: pode aparecer a qualquer momento.
 Neste momento: não, está à espera.
 Neste momento: sim, pode aparecer.
-À espera do aplicativo, das horas ou dos dias
 Sem status personalizado: {0}
 PresenceLoop {0} está pronto
 Leva alguns segundos. Seus status ficam como estão.
 Atualizar agora
 Mais tarde
 Tirar da lista
+Ligado
+Por vez
+Desligado
+No Discord, ao lado dos outros ligados.
+Um cartão, dividido com os outros da vez.
+Fora do Discord. Edite com calma.
+Pausado
+Pausar
+Retomar
+Nada ligado
+Sem espaço: máximo 3
+Ordem aleatória
+Mostrar só este
+Atividade
+Quando aparece
+Mais
+Clique no cartão para escrever.
+Pausar ou retomar

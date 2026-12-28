@@ -55,11 +55,20 @@ impl Pipe {
         for n in 0..10 {
             let name: Vec<u16> = format!("\\\\.\\pipe\\discord-ipc-{n}\0").encode_utf16().collect();
             // SQOS identification: whoever owns the pipe cannot act with our Windows account.
-            // SAFETY: `name` is NUL-terminated and outlives the call.
-            let h = unsafe {
-                CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, null(), OPEN_EXISTING,
-                    FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, null_mut())
-            };
+            let mut h = INVALID_HANDLE_VALUE;
+            for _ in 0..10 {
+                // SAFETY: `name` is NUL-terminated and outlives the call.
+                h = unsafe {
+                    CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, null(), OPEN_EXISTING,
+                        FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, null_mut())
+                };
+                // Busy only means that Discord is still answering someone else, maybe another line of ours.
+                // SAFETY: reads this thread's last error.
+                if h != INVALID_HANDLE_VALUE || unsafe { GetLastError() } != ERROR_PIPE_BUSY {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
             if h == INVALID_HANDLE_VALUE {
                 continue;
             }

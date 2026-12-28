@@ -14,6 +14,8 @@ final class Updates: ObservableObject {
     /// The user pressed "Later"; opening the window brings the question back.
     @Published var later = false
     private var checked = Date.distantPast
+    private var asked = false
+    private let launched = ProcessInfo.processInfo.systemUptime
 
     #if PL_TEST
     private let releases = ProcessInfo.processInfo.environment["PL_RELEASES"]!
@@ -89,10 +91,17 @@ final class Updates: ObservableObject {
                 let found = (Core.shared.send("newer", 0, String(decoding: d.prefix(4096), as: UTF8.self)) ?? "").split(separator: " ").map(String.init)
                 self.state = found.count == 2 ? .available(version: found[0], hash: found[1]) : .current
                 if found.count == 2 {
-                    NSApp.requestUserAttention(.informationalRequest)
                     AppDelegate.shared.updateMenuBarIcon()
                     #if PL_TEST
                     self.install()
+                    #else
+                    // The window does the asking: it opens by itself right after launch, but doesn't get in the way later on.
+                    if !self.asked && ProcessInfo.processInfo.systemUptime - self.launched < 900 {
+                        self.asked = true
+                        AppDelegate.shared.showWindow()
+                    } else {
+                        NSApp.requestUserAttention(.informationalRequest)
+                    }
                     #endif
                 }
             }

@@ -1,12 +1,12 @@
 """Pretends to be Discord's local socket: greets the app and prints everything it sends."""
-import json, os, socket, struct, sys
+import itertools, json, os, socket, struct, sys, threading
 
 path = sys.argv[1]
 if os.path.exists(path):
     os.unlink(path)
 server = socket.socket(socket.AF_UNIX)
 server.bind(path)
-server.listen(1)
+server.listen()
 
 
 def read(c, n):
@@ -24,15 +24,18 @@ def send(c, value):
     c.sendall(struct.pack("<II", 1, len(b)) + b)
 
 
-while True:
-    c, _ = server.accept()
+def talk(c, n):
     try:
         while True:
-            op, n = struct.unpack("<II", read(c, 8))
-            print(f"op{op} {read(c, n).decode()}", flush=True)
+            op, size = struct.unpack("<II", read(c, 8))
+            print(f"{n} op{op} {read(c, size).decode()}", flush=True)
             if op == 0:
-                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"id": "1", "avatar": "x", "username": "username", "avatar_decoration_data": {"asset": "deco"}}}, "nonce": None})
+                send(c, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "tester"}}, "nonce": None})
             elif op == 1:
                 send(c, {"cmd": "SET_ACTIVITY", "evt": None, "data": {}, "nonce": "1"})
     except (EOFError, ConnectionError):
         pass
+
+
+for n in itertools.count(1):
+    threading.Thread(target=talk, args=(server.accept()[0], n), daemon=True).start()

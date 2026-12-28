@@ -14,7 +14,7 @@ pub struct Canvas {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Plus, Minus, Close, Check, Sliders, Left, Right, Pencil }
+pub enum Icon { Plus, Minus, Close, Sliders, Left, Right, Pencil }
 
 impl Canvas {
     /// An off-screen picture of `r`, in the same coordinates as `target`.
@@ -154,7 +154,6 @@ impl Canvas {
             Icon::Plus => { l(-5.0, 0.0, 5.0, 0.0); l(0.0, -5.0, 0.0, 5.0); }
             Icon::Minus => l(-5.0, 0.0, 5.0, 0.0),
             Icon::Close => { l(-4.0, -4.0, 4.0, 4.0); l(-4.0, 4.0, 4.0, -4.0); }
-            Icon::Check => { l(-4.0, 0.2, -1.2, 3.0); l(-1.2, 3.0, 4.2, -3.0); }
             Icon::Pencil => { l(-4.0, 4.0, -3.0, 1.5); l(-3.0, 1.5, 3.0, -4.5); l(3.0, -4.5, 4.7, -2.8); l(4.7, -2.8, -1.4, 3.2); l(-1.4, 3.2, -4.0, 4.0); }
             Icon::Left => { l(2.0, -4.0, -2.0, 0.0); l(-2.0, 0.0, 2.0, 4.0); }
             Icon::Right => { l(-2.0, -4.0, 2.0, 0.0); l(2.0, 0.0, -2.0, 4.0); }

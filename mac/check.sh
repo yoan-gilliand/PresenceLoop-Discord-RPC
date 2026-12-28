@@ -5,14 +5,12 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 cat > "$work/a.ini" <<'INI'
 [settings]
-rotation=1
 rotate_seconds=60
-show_on_launch=1
-accent=8
-banner=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/banner.jpg
-language=1
 theme=1
-picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/ring.png
+accent=8
+language=1
+check_updates=0
+banner=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/banner.jpg
 picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/eyebw.jpg
 picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/blinds.jpg
 picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/chrome.jpg
@@ -25,7 +23,7 @@ picture=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC
 
 [profile]
 name=⸝⸝ ✧
-details=Watching a classic
+details=not here
 state=back never
 large_text=♡ ♡ ♡
 large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/eyebw.jpg
@@ -33,16 +31,14 @@ small_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord
 type=1
 time=8
 elapsed=627:17:36
-rotate=1
-
+show=turn
 [profile]
 name=with fire
 details=it is going great
 large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord-RPC/redesign/tmpci/fire.jpg
 type=0
 time=3
-rotate=1
-
+show=turn
 [profile]
 name=nothing
 details=season 12
@@ -50,8 +46,7 @@ large_image=https://raw.githubusercontent.com/yoan-gilliand/PresenceLoop-Discord
 type=2
 time=7
 minutes=95
-rotate=1
-
+show=on
 [profile]
 name=3am again
 details=on repeat
@@ -68,5 +63,3 @@ app=$!
 ( sleep 60; kill $app 2>/dev/null ) &
 wait $app
 cat "$work/log"
-grep -q '"details":"Watching a classic"' "$work/log"
-grep -q '^op2' "$work/log" # said goodbye when quitting

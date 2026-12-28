@@ -21,7 +21,6 @@ Verborgen, solange du weg bist
 Warte auf Discord
 Als Nächstes
 Mit {0}
-Klicken zum Anzeigen
 Leerer Status
 Tasten drücken
 Keine
@@ -56,7 +55,6 @@ Löschen
 Schließen
 Deine Status
 Neuer Status
-Automatisch wechseln
 Kürzer
 Dauer pro Status
 Länger
@@ -64,14 +62,11 @@ Kleines Bild
 Bild
 Timer
 + Schaltfläche hinzufügen
-Mehr Optionen
 Lädt...
 Einstellungen
 Version {0}, aktuell
 Version {0}, Updates nicht prüfbar
 Version {0}
-Klicke auf deine Karte, um etwas zu ändern.
-Deine Freunde sehen es sofort.
 Dein Profil
 Öffne Discord, um es hier zu sehen
 + Timer
@@ -79,8 +74,6 @@ Dein Profil
 je {0}
 Das ist dein einziger Status. Füge erst einen anderen hinzu.
 "{0}" löschen? Das lässt sich nicht rückgängig machen.
-Jetzt anzeigen
-In der Runde
 Umbenennen
 Nach oben
 Nach unten
@@ -94,8 +87,6 @@ Zum Aktualisieren hier klicken. Es dauert ein paar Sekunden.
 Stattdessen die Download-Seite öffnen?
 {0} wird schon von einer anderen App benutzt.
 "{0}" ist keine Tastenkombination. Versuche Ctrl+Alt+H.
-Meinen Status verbergen
-Meinen Status anzeigen
 Nächster Status
 PresenceLoop öffnen
 Beenden
@@ -111,7 +102,6 @@ Status sofort anzeigen
 Nach dem Schließen weiterlaufen
 Nach Updates suchen
 Tastenkombinationen
-Status verbergen oder anzeigen
 Sicherung
 Status importieren
 Einstellungsordner
@@ -126,7 +116,6 @@ Welches Discord
 Bei Abwesenheit verbergen
 Live-Text aktualisieren
 Bilder laden
-In zufälliger Reihenfolge
 Was machst du?
 Bild wählen
 Kleines Bild wählen
@@ -139,18 +128,11 @@ Discord-App-ID
 + erste Zeile
 + zweite Zeile
 + dritte Zeile
-Zeigt die angehakten nacheinander.
-Dein Status bleibt, bis du ihn änderst.
 Fertig
-Verbergen
-Anzeigen
-Verborgen
 Wird nicht angezeigt
 Verbinde mit Discord
 Warte, bis Discord geöffnet wird
 Live auf Discord
-Nicht der angezeigte
-Übersprungen
 Discord kennt diese App-ID nicht.
 Januar
 Februar
@@ -271,10 +253,27 @@ Fertig. Du kannst diese Seite schließen und zu PresenceLoop zurückkehren.
 Keine Bedingung: Er kann jederzeit erscheinen.
 Gerade: nein, er wartet.
 Gerade: ja, er kann erscheinen.
-Wartet auf seine App, Uhrzeit oder Tage
 Ohne eigenen Status: {0}
 PresenceLoop {0} ist bereit
 Es dauert ein paar Sekunden. Deine Status bleiben, wie sie sind.
 Jetzt aktualisieren
 Später
 Aus der Liste entfernen
+An
+Im Wechsel
+Aus
+Auf Discord, neben den anderen aktiven.
+Eine Karte, geteilt mit den anderen im Wechsel.
+Nicht auf Discord. In Ruhe bearbeiten.
+Pausiert
+Pausieren
+Fortsetzen
+Nichts ist an
+Kein Platz: höchstens 3
+Zufällige Reihenfolge
+Nur diesen anzeigen
+Aktivität
+Wann er erscheint
+Mehr
+Klicke auf deine Karte, um darauf zu schreiben.
+Pausieren oder fortsetzen

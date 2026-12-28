@@ -97,10 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for (i, r) in core.s.rows.prefix(40).enumerated() {
             let m = add(menu, r.title, #selector(showProfile(_:)))
             m.tag = i
-            m.state = r.showing ? .on : .off
+            m.state = r.on ? .on : .off
         }
         menu.addItem(.separator())
-        add(menu, core.s.on ? t("Hide my status") : t("Show my status"), #selector(toggleStatus))
+        add(menu, core.s.on ? t("Pause") : t("Resume"), #selector(toggleStatus))
         add(menu, t("Next status"), #selector(nextProfile))
         add(menu, t("Open PresenceLoop"), #selector(showWindow))
         if let l = Updates.shared.label { add(menu, l, #selector(update)) }
@@ -113,13 +113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         i.target = self
         return i
     }
-    @objc private func showProfile(_ m: NSMenuItem) { core.act("show", m.tag) }
+    @objc private func showProfile(_ m: NSMenuItem) { core.act("flip", m.tag) }
     @objc private func toggleStatus() { core.act("on", core.s.on ? 0 : 1) }
     @objc private func nextProfile() { core.act("next") }
     @objc private func update() { Updates.shared.install() }
     @objc private func newProfile() { showWindow(); core.newStatus() }
     @objc private func importProfile() { core.importDialog() }
-    @objc private func saveAndShow() { core.act("saveshow") }
+    @objc private func showOnly() { core.act("only", core.s.selected) }
     @objc private func duplicate() { core.act("duplicate") }
     @objc private func openSettings() { core.open(nil); core.settings = true; showWindow() }
     @objc private func openFolder() { core.send("save"); NSWorkspace.shared.open(core.settingsFolder) }
@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         add(profile, t("New status"), #selector(newProfile), "n")
         add(profile, t("Import statuses"), #selector(importProfile), "o")
         add(profile, t("Duplicate"), #selector(duplicate), "d")
-        add(profile, t("Show now"), #selector(saveAndShow), "s")
+        add(profile, t("Show only this one"), #selector(showOnly), "s")
         add(profile, t("Next status"), #selector(nextProfile), "]")
         let edit = sub(t("Edit"))
         edit.addItem(withTitle: t("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
@@ -164,30 +164,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// `--snapshot folder` saves a picture of every bubble and quits; used by the automatic checks.
     private func snapshot(to folder: String) {
         let c = core
-        let today = (Calendar.current.component(.weekday, from: Date()) + 5) % 7
-        func say(_ s: String) { print("CHECK \(s) | \(c.s.mayShow) | \(c.s.status) | days=\(c.field(.days)) hours=\(c.field(.hours)) programs=\(c.field(.programs))"); fflush(stdout) }
-        func day(_ d: Int) { c.send("day", d); c.apply() }
-        func hours(_ h: String) { c.set(.hours, h); c.apply() }
         var steps: [(String, () -> Void)] = [
-            ("window", {}), ("m0", { c.open(.more); say("none") }),
-            ("m1", { day((today + 1) % 7); say("tomorrow only: wait") }),
-            ("m2", { day(today); say("today too: show") }),
-            ("m3", { (0..<7).filter { !c.s.days[$0] }.forEach(day); say("all seven: no condition") }),
-            ("m4", { day(today); say("all but today: wait") }),
-            ("m5", { (0..<7).filter { c.s.days[$0] }.forEach(day); say("none left: no condition") }),
-            ("m6", { hours("00:00-24:00"); say("all day: show") }),
-            ("m7", { hours("09:00-09:00"); say("equal ends: show") }),
-            ("m8", { hours(""); c.set(.programs, "PresenceLoop"); c.apply(); say("open app: show") }),
-            ("m9", { c.set(.programs, "Not Running"); c.apply(); say("closed app: wait") }),
-            ("p0", { c.set(.programs, ""); hours("22:00-02:00"); c.open(.more) }),
-            ("p1", { hours("9-17, 20-22"); c.open(.more) }),
-            ("p2", { hours(""); c.set(.start, "2026-12-28 20:30"); c.set(.end, "2026-12-30 22:45"); c.set(Choice.time, 5); c.open(.timer) }),
-            ("p3", { c.set(Choice.time, 7); c.set(.minutes, "95") }),
-            ("p4", { c.set(Setting.language, 2); c.open(.more); hours("22:00-02:00") }),
-            ("p5", { c.set(Setting.language, 3); hours("") }),
-            ("p6", { c.set(Setting.language, 7) }),
-            ("p7", { c.set(Setting.language, 2); c.open(.big) }),
-            ("n0", { c.set(.programs, ""); c.apply(); say("none") }),
+            ("a0", {}), ("a1", { c.act("flip", 3) }), ("a2", { c.select(3) }), ("a3", { c.open(.when) }), ("a4", { c.open(.more) }),
+            ("a5", { c.open(.big) }), ("a6", { c.open(.timer) }), ("a7", { c.open(nil); c.settings = true }),
+            ("a8", { c.settings = false; c.act("on", 0) }), ("a9", { c.act("on", 1); c.act("new") }),
+            ("b0", { c.select(1); c.set(Setting.language, 2); c.set(Setting.theme, 2) }), ("b1", { c.set(Setting.language, 3) }), ("b2", { c.set(Setting.language, 8) }),
         ]
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }
