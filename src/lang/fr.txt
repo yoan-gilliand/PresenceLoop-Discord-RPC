@@ -45,7 +45,7 @@ L'afficher seulement
 Avec cette app
 Choisir
 Entre
-Toute la journée
+À tout moment
 Début
 Fin
 Intégré
